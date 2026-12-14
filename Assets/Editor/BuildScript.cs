@@ -40,10 +40,11 @@ public static class BuildScript
 
         PlayerSettings.companyName = "Eric";
         PlayerSettings.productName = "F1 Manager Prototype";
-        PlayerSettings.defaultScreenWidth = 1280;
-        PlayerSettings.defaultScreenHeight = 720;
-        PlayerSettings.runInBackground = true;
-        PlayerSettings.WebGL.template = "PROJECT:F1Full";
+        // Template + default resolution: single source of truth in
+        // TemplateSetup, which also enforces it for builds that never
+        // call this method (e.g. Unity Build Automation).
+        TemplateSetup.Apply();
+        Debug.Log("[F1 Manager] WebGL template: " + PlayerSettings.WebGL.template);
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
         PlayerSettings.WebGL.decompressionFallback = true;
         PlayerSettings.WebGL.dataCaching = true;

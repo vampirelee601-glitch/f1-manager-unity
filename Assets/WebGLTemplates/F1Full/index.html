@@ -1,51 +1,328 @@
 <!DOCTYPE html>
-<html lang="en-us">
+<html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0e14">
 <title>{{{ PRODUCT_NAME }}}</title>
 <style>
-  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#0b0e14; }
-  #unity-container { position:fixed; inset:0; width:100dvw; height:100dvh; }
-  #unity-canvas { display:block; width:100%; height:100%; background:#0b0e14; touch-action:none; }
-  #unity-loading { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
-    color:#fff; font-family:-apple-system, Helvetica, Arial, sans-serif; font-size:18px; background:#0b0e14; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: #0b0e14;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", Helvetica, Arial, sans-serif;
+  }
+  body { position: fixed; inset: 0; }
+  #unity-container {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    width: 100dvw;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    background: #0b0e14;
+  }
+  #unity-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: #0b0e14;
+    touch-action: none;
+  }
+  #unity-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    font-size: 18px;
+    background: #0b0e14;
+    text-align: center;
+    padding: 24px;
+  }
+  #unity-banner {
+    position: fixed;
+    top: calc(8px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    width: min(92dvw, 560px);
+    pointer-events: none;
+  }
+  #unity-banner > div {
+    margin-bottom: 6px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    color: #ffffff;
+    font-size: 14px;
+    line-height: 1.45;
+    background: rgba(20, 26, 38, 0.92);
+  }
+  #unity-fullscreen-btn {
+    position: fixed;
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 999px;
+    color: #ffffff;
+    background: rgba(11, 14, 20, 0.62);
+    font-size: 15px;
+    font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #unity-fullscreen-btn:disabled { opacity: 0.45; cursor: default; }
+  #unity-fullscreen-btn svg { width: 16px; height: 16px; flex: none; }
+  :fullscreen #unity-fullscreen-btn { display: none; }
+  :-webkit-full-screen #unity-fullscreen-btn { display: none; }
+  #unity-fallback {
+    position: fixed;
+    left: 50%;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 30;
+    display: none;
+    width: min(92dvw, 520px);
+    padding: 14px 16px;
+    border-radius: 14px;
+    color: #ffffff;
+    background: rgba(20, 26, 38, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    font-size: 15px;
+    line-height: 1.6;
+    text-align: center;
+  }
+  #rotate-hint {
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: none;
+    padding: 8px 14px;
+    border-radius: 999px;
+    color: #ffffff;
+    background: rgba(11, 14, 20, 0.62);
+    font-size: 14px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  @media (orientation: portrait) {
+    #rotate-hint { display: block; }
+  }
 </style>
 </head>
 <body>
 <div id="unity-container">
   <canvas id="unity-canvas" tabindex="-1"></canvas>
 </div>
+<div id="rotate-hint">橫向拿手機，畫面會更大</div>
+<button id="unity-fullscreen-btn" type="button" disabled>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  <span id="unity-fullscreen-label">載入中…</span>
+</button>
+<div id="unity-fallback" role="status"></div>
+<div id="unity-banner"></div>
 <div id="unity-loading">Loading...</div>
 <script src="Build/{{{ LOADER_FILENAME }}}"></script>
 <script>
+  var container = document.querySelector("#unity-container");
   var canvas = document.querySelector("#unity-canvas");
   var loading = document.querySelector("#unity-loading");
+  var banner = document.querySelector("#unity-banner");
+  var fullscreenBtn = document.querySelector("#unity-fullscreen-btn");
+  var fullscreenLabel = document.querySelector("#unity-fullscreen-label");
+  var fallback = document.querySelector("#unity-fallback");
+  var unityInstance = null;
+  var fallbackTimer = null;
+
+  // --- Fill the whole visible viewport, and keep filling it ---------------
+  // CSS already sizes the container to 100dvw/100dvh. This JS sync covers
+  // iOS Safari, where the toolbars show/hide and rotation settles late:
+  // visualViewport reports the actually-visible area, and Unity (with
+  // matchWebGLToCanvasSize) follows the canvas CSS size we set here.
+  var fitQueued = false;
   function fitCanvas() {
-    canvas.style.width = window.innerWidth + "px";
-    canvas.style.height = window.innerHeight + "px";
+    fitQueued = false;
+    var vv = window.visualViewport;
+    var width = Math.round(vv ? vv.width : window.innerWidth);
+    var height = Math.round(vv ? vv.height : window.innerHeight);
+    if (!width || !height) { return; }
+    if (canvas.style.width !== width + "px") {
+      container.style.width = width + "px";
+      canvas.style.width = width + "px";
+    }
+    if (canvas.style.height !== height + "px") {
+      container.style.height = height + "px";
+      canvas.style.height = height + "px";
+    }
   }
-  window.addEventListener("resize", fitCanvas);
-  window.addEventListener("orientationchange", function () { setTimeout(fitCanvas, 120); });
+  function queueFit() {
+    if (fitQueued) { return; }
+    fitQueued = true;
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(fitCanvas);
+    } else {
+      setTimeout(fitCanvas, 16);
+    }
+  }
+  function fitRepeatedly() {
+    // Rotation / toolbar animations on iOS settle over a few hundred ms.
+    queueFit();
+    [50, 150, 300, 600].forEach(function (delay) {
+      setTimeout(queueFit, delay);
+    });
+  }
+  window.addEventListener("resize", queueFit);
+  window.addEventListener("orientationchange", fitRepeatedly);
+  window.addEventListener("pageshow", fitRepeatedly);
+  document.addEventListener("fullscreenchange", fitRepeatedly);
+  document.addEventListener("webkitfullscreenchange", fitRepeatedly);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) { fitRepeatedly(); }
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", queueFit);
+    window.visualViewport.addEventListener("scroll", queueFit);
+  }
+  if (window.screen && window.screen.orientation &&
+      window.screen.orientation.addEventListener) {
+    window.screen.orientation.addEventListener("change", fitRepeatedly);
+  }
   fitCanvas();
+
+  // --- Unity banner (warnings / errors from the loader) --------------------
+  function unityShowBanner(message, type) {
+    function updateBannerVisibility() {
+      banner.style.display = banner.children.length ? "block" : "none";
+    }
+    var div = document.createElement("div");
+    div.textContent = message;
+    if (type === "error") {
+      div.style.background = "rgba(160, 24, 24, 0.95)";
+    } else if (type === "warning") {
+      div.style.background = "rgba(146, 104, 0, 0.95)";
+    }
+    banner.appendChild(div);
+    updateBannerVisibility();
+    if (type !== "error") {
+      setTimeout(function () {
+        if (div.parentNode === banner) { banner.removeChild(div); }
+        updateBannerVisibility();
+      }, 5000);
+    }
+  }
+
+  // --- Fullscreen button -----------------------------------------------------
+  // iPhone Safari has no element fullscreen API at all (iPad does), and an
+  // embedding page (e.g. a share-link modal/iframe) can also withhold it.
+  // In those cases the canvas already fills the visible viewport; explain
+  // the Add-to-Home-Screen route instead of failing silently.
+  var fullscreenSupported =
+    !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+
+  function showFullscreenFallback() {
+    fallback.textContent =
+      "這個瀏覽器不支援網頁全螢幕（iPhone Safari 本身就沒有這個功能），" +
+      "畫面已經填滿整個瀏覽器視窗了。想要真正全螢幕：點 Safari 的「分享」→" +
+      "「加入主畫面」，再從主畫面開啟；橫向拿手機畫面也會更大。";
+    fallback.style.display = "block";
+    if (fallbackTimer) { clearTimeout(fallbackTimer); }
+    fallbackTimer = setTimeout(hideFullscreenFallback, 7000);
+  }
+  function hideFullscreenFallback() {
+    fallback.style.display = "none";
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+  }
+  fallback.addEventListener("click", hideFullscreenFallback);
+
+  fullscreenBtn.addEventListener("click", function () {
+    if (!unityInstance) { return; }
+    if (!fullscreenSupported) {
+      showFullscreenFallback();
+      fitRepeatedly();
+      return;
+    }
+    try {
+      unityInstance.SetFullscreen(1);
+    } catch (error) {
+      showFullscreenFallback();
+    }
+    fitRepeatedly();
+  });
+
+  // --- Boot Unity --------------------------------------------------------------
+  var buildUrl = "Build";
   var config = {
-    dataUrl: "Build/{{{ DATA_FILENAME }}}",
-    frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
-    codeUrl: "Build/{{{ CODE_FILENAME }}}",
+    dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+    frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+    codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+#if MEMORY_FILENAME
+    memoryUrl: buildUrl + "/{{{ MEMORY_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+    symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+#endif
     streamingAssetsUrl: "StreamingAssets",
     companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
     productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
     productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
-    matchWebGLToCanvasSize: true
+    showBanner: unityShowBanner,
+    // Unity keeps the render target matched to the canvas CSS size
+    // (synced to the viewport above). Cap DPR at 2: iPhones report 3,
+    // which costs far more framebuffer fill for little visible gain in 3D.
+    matchWebGLToCanvasSize: true,
+    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    // Fullscreen the container (not just the canvas) where supported, so
+    // the button/banner stay visible. Ignored by engines without support.
+    fullscreenElementID: "unity-container"
   };
-  createUnityInstance(canvas, config, function (progress) {
-    loading.textContent = "Loading... " + Math.round(progress * 100) + "%";
-  }).then(function () {
-    loading.style.display = "none";
-    fitCanvas();
-  }).catch(function (message) {
-    loading.textContent = message;
-  });
+
+  if (typeof createUnityInstance !== "function") {
+    loading.textContent =
+      "載入失敗：找不到 Unity loader，請重新整理頁面再試一次。";
+  } else {
+    createUnityInstance(canvas, config, function (progress) {
+      loading.textContent = "Loading... " + Math.round(progress * 100) + "%";
+    }).then(function (instance) {
+      unityInstance = instance;
+      loading.style.display = "none";
+      fullscreenBtn.disabled = false;
+      fullscreenLabel.textContent = "全螢幕";
+      fitRepeatedly();
+    }).catch(function (message) {
+      loading.textContent = String(message);
+      unityShowBanner(String(message), "error");
+    });
+  }
 </script>
 </body>
 </html>

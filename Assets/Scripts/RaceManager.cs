@@ -28,6 +28,10 @@ namespace F1ManagerPrototype
         public int Position;
         public float WheelAngle;
         public float PrevSpeed;
+        public float TargetSpeedKmh;
+        public float LateralTarget;
+        public float LateralRate;
+        public float AlongsideTimer;
     }
 
     /// <summary>
@@ -38,6 +42,14 @@ namespace F1ManagerPrototype
     public class RaceManager : MonoBehaviour
     {
         private const int TotalLaps = 12;
+        // Car footprint (CarFactory: front wing span 2.08 m, nose z=3.18,
+        // rear wing z=-2.97, tyre radius 0.38 m). Separation rules below
+        // are built on these numbers, not on the visual mesh bounds.
+        private const float MinLongGap = 6.5f;       // centre-to-centre, same lane
+        private const float LateralClearance = 2.2f; // >= this may run alongside
+        private const float LateralPassOffset = 2.7f;
+        private const float TrackLateralLimit = 4.55f; // wing stays on 14 m asphalt
+        private const float AsphaltHeight = 0.03f;   // TrackBuilder asphalt ribbon
         private readonly List<Racer> racers = new List<Racer>();
         private TrackData track;
         private Camera cam;
@@ -46,6 +58,7 @@ namespace F1ManagerPrototype
         private bool holdPosition;
         private bool swapRequested;
         private Racer swapLeader;
+        private Racer holdLeader;
         private float raceTime;
         private float hudTimer;
         private float radioTimer;
@@ -81,6 +94,7 @@ namespace F1ManagerPrototype
         private GridLayoutGroup orderGrid;
         private RectTransform fullscreenRt;
         private Text fullscreenText;
+        private RectTransform rotateRt;
         private readonly List<Text> orderButtonTexts = new List<Text>();
 
         private static readonly string[] TeamNames =
@@ -125,7 +139,7 @@ namespace F1ManagerPrototype
             track = TrackBuilder.Build(transform);
             CreateRacers();
             BuildHud();
-            SetRadio("Tap FULLSCREEN, or Copy link below the player and open it in Safari, then rotate to landscape.");
+            SetRadio("Tap FULLSCREEN and rotate to landscape for the full view.");
         }
 
         private void SetupEnvironment()
@@ -153,7 +167,7 @@ namespace F1ManagerPrototype
             cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.78f, 0.85f, 0.92f);
-            cam.nearClipPlane = 0.1f;
+            cam.nearClipPlane = 0.3f;
             cam.farClipPlane = 1200f;
             cam.fieldOfView = 66f;
             camGo.AddComponent<AudioListener>();
@@ -277,12 +291,17 @@ namespace F1ManagerPrototype
                         Livery = TeamColors[team],
                         IsPlayer = isPlayer,
                         IsHero = isHero,
-                        Distance = -grid * 11f,
+                        // Staggered grid: 9 m slots, alternating sides, so
+                        // no pair starts inside the 6.5 m same-lane gap even
+                        // before the separation solver first runs.
+                        Distance = -grid * 9f,
                         SpeedKmh = 0f,
                         BasePace = 1.015f - team * 0.004f + (d == 0 ? 0.004f : 0f)
                                    + Random.Range(-0.003f, 0.003f),
                         TyreWear = Random.Range(0f, 4f),
-                        Lateral = (grid % 2 == 0 ? -2.4f : 2.4f),
+                        Lateral = (grid % 2 == 0 ? -2.35f : 2.35f),
+                        LateralTarget = (grid % 2 == 0 ? -2.35f : 2.35f),
+                        LateralRate = 1.5f,
                         Root = car.transform,
                         Wheels = wheels,
                         Position = grid + 1
@@ -314,23 +333,32 @@ namespace F1ManagerPrototype
 
         private void Simulate(float dt)
         {
+            // Sub-step so the separation solver stays stable even if a
+            // WebGL frame hitches: at most ~17 ms of travel per solve.
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.0167f), 1, 3);
+            float h = dt / steps;
+            for (int s = 0; s < steps; s++) SimulateStep(h);
+        }
+
+        private void SimulateStep(float dt)
+        {
             // Player team orders.
             float playerPace = paceMode == PaceMode.Attack ? 1.025f
                 : paceMode == PaceMode.SaveTyres ? 0.975f : 1.0f;
             float wearRate = paceMode == PaceMode.Attack ? 0.55f
                 : paceMode == PaceMode.SaveTyres ? 0.16f : 0.32f;
 
+            // 1) Desired speed for every car, before traffic is considered.
             foreach (Racer r in racers)
             {
                 float curvature = track.CurvatureAhead(r.Distance + 55f);
                 float cornerLimit = Mathf.Lerp(318f, 105f, Mathf.Clamp01(curvature * 2.4f));
                 float pace = r.BasePace;
                 if (r.IsPlayer) pace *= playerPace;
-                if (swapRequested && r.IsPlayer)
+                if (swapRequested && r.IsPlayer && swapLeader != null)
                 {
                     // Trailing teammate gets a clear run; leader lifts slightly.
-                    Racer other = OtherPlayer(r);
-                    pace *= r.Distance < other.Distance ? 1.045f : 0.965f;
+                    pace *= r == swapLeader ? 0.965f : 1.045f;
                 }
                 float tyrePenalty = 1f - Mathf.Clamp01(r.TyreWear / 100f) * 0.07f;
                 float target = cornerLimit * pace * tyrePenalty;
@@ -345,31 +373,40 @@ namespace F1ManagerPrototype
                         SetRadio("Engineer: " + r.Code + " pit stop done, fresh tyres.");
                     }
                 }
+                r.TargetSpeedKmh = target;
+            }
 
-                float accel = target > r.SpeedKmh ? 62f : 150f;
-                r.SpeedKmh = Mathf.MoveTowards(r.SpeedKmh, target, accel * dt);
+            // 2) Lateral intent (racing line / overtake / team orders),
+            //    then smooth traffic speed matching. A car may only close
+            //    right up to the car ahead once it has lateral clearance;
+            //    until then its target speed is capped to the leader's
+            //    speed plus a closing allowance that shrinks to zero (then
+            //    negative) as the gap approaches the following distance,
+            //    which grows in corners so compression is absorbed by
+            //    lifting early instead of by interpenetration.
+            foreach (Racer r in racers) ChooseLateralTarget(r);
+            ApplyTrafficCaps(dt);
+
+            // 3) Integrate speed, progress and lateral position. Lateral
+            //    moves are guarded so a car can never drift sideways into
+            //    a car it is alongside.
+            foreach (Racer r in racers)
+            {
+                float accel = r.TargetSpeedKmh > r.SpeedKmh ? 62f : 165f;
+                r.SpeedKmh = Mathf.MoveTowards(r.SpeedKmh, r.TargetSpeedKmh, accel * dt);
                 r.Distance += r.SpeedKmh / 3.6f * dt;
                 if (r.IsPlayer) r.TyreWear += wearRate * dt;
                 else r.TyreWear += 0.30f * dt;
-
-                // Gentle lateral movement so the field does not look railed.
-                float desiredLateral = Mathf.Sin(r.Distance * 0.012f + r.Position) * 2.6f;
-                r.Lateral = Mathf.MoveTowards(r.Lateral, desiredLateral, 1.6f * dt);
+                float prevLat = r.Lateral;
+                float newLat = Mathf.MoveTowards(r.Lateral, r.LateralTarget,
+                    r.LateralRate * dt);
+                r.Lateral = Mathf.Clamp(GuardLateralMove(r, prevLat, newLat),
+                    -TrackLateralLimit, TrackLateralLimit);
             }
 
-            // Hold position: trailing player car may not pass its teammate.
-            if (holdPosition)
-            {
-                Racer a = racers[2];
-                Racer b = racers[3];
-                Racer leader = a.Distance > b.Distance ? a : b;
-                Racer trailer = leader == a ? b : a;
-                if (trailer.Distance > leader.Distance - 9f)
-                {
-                    trailer.Distance = leader.Distance - 9f;
-                    trailer.SpeedKmh = Mathf.Min(trailer.SpeedKmh, leader.SpeedKmh);
-                }
-            }
+            // 4) Hard separation projection, sorted by progress: the
+            //    guarantee behind the smooth caps above.
+            ResolveSeparation(dt);
 
             if (swapRequested && swapLeader != null)
             {
@@ -386,6 +423,280 @@ namespace F1ManagerPrototype
             List<Racer> sorted = new List<Racer>(racers);
             sorted.Sort((x, y) => y.Distance.CompareTo(x.Distance));
             for (int i = 0; i < sorted.Count; i++) sorted[i].Position = i + 1;
+        }
+
+        // Signed longitudinal gap from behind to ahead along the lap,
+        // wrap-aware so a leader about to lap a slow car still sees it
+        // as the car in front on the road.
+        private float GapAhead(Racer behind, Racer ahead)
+        {
+            float diff = ahead.Distance - behind.Distance;
+            if (diff > track.Length * 0.5f) diff -= track.Length;
+            else if (diff < -track.Length * 0.5f) diff += track.Length;
+            return diff;
+        }
+
+        private bool FindAhead(Racer r, float maxGap, out Racer ahead, out float gap)
+        {
+            ahead = null;
+            gap = float.MaxValue;
+            foreach (Racer o in racers)
+            {
+                if (o == r) continue;
+                float g = GapAhead(r, o);
+                if (g > 0.01f && g <= maxGap && g < gap)
+                {
+                    gap = g;
+                    ahead = o;
+                }
+            }
+            return ahead != null;
+        }
+
+        // Side to pass on: keep the side already offset toward, else the
+        // side with room. Returns 0 when neither side gives clearance
+        // (queue behind instead of squeezing through).
+        private int ChoosePassSide(Racer r, Racer ahead)
+        {
+            float rel = r.Lateral - ahead.Lateral;
+            int pref = rel > 0.7f ? 1 : rel < -0.7f ? -1
+                : (ahead.Lateral >= 0f ? -1 : 1);
+            for (int k = 0; k < 2; k++)
+            {
+                int side = k == 0 ? pref : -pref;
+                float dest = Mathf.Clamp(ahead.Lateral + side * LateralPassOffset,
+                    -4.45f, 4.45f);
+                if (Mathf.Abs(dest - ahead.Lateral) >= 2.35f) return side;
+            }
+            return 0;
+        }
+
+        private void ChooseLateralTarget(Racer r)
+        {
+            // Gentle racing-line wander so the field does not look railed.
+            float desired = Mathf.Sin(r.Distance * 0.012f + r.Position) * 2.35f;
+            r.LateralRate = 1.5f;
+
+            // SWAP: trailer moves out to a clear lane, leader pulls to the
+            // opposite side and holds it. Neither fights for the same line.
+            if (swapRequested && swapLeader != null && r.IsPlayer)
+            {
+                Racer leader = swapLeader;
+                Racer trailer = OtherPlayer(leader);
+                int side = ChoosePassSide(trailer, leader);
+                if (side == 0) side = leader.Lateral >= 0f ? -1 : 1;
+                if (r == trailer)
+                {
+                    desired = Mathf.Clamp(leader.Lateral + side * LateralPassOffset,
+                        -4.45f, 4.45f);
+                    r.LateralRate = 3.4f;
+                }
+                else
+                {
+                    desired = -side * 3.2f;
+                    r.LateralRate = 2.2f;
+                }
+                r.LateralTarget = desired;
+                return;
+            }
+
+            // HOLD: trailer tucks in directly behind its teammate.
+            if (holdPosition && holdLeader != null && r.IsPlayer && r != holdLeader)
+            {
+                r.LateralTarget = Mathf.Clamp(holdLeader.Lateral, -4.45f, 4.45f);
+                r.LateralRate = 2.6f;
+                return;
+            }
+
+            Racer ahead;
+            float gap;
+            if (FindAhead(r, 60f, out ahead, out gap))
+            {
+                float closing = r.TargetSpeedKmh - ahead.SpeedKmh;
+                // Start moving out early when closing fast (e.g. on a
+                // pitting car) so clearance exists before arrival.
+                float trigger = Mathf.Clamp(16f + Mathf.Max(0f, closing) * 0.45f,
+                    16f, 52f);
+                bool wantsPass = closing > 5f || ahead.PitTimer > 0f ||
+                                 (gap < 10.5f && closing > 1.5f);
+                if (gap < trigger && wantsPass)
+                {
+                    int side = ChoosePassSide(r, ahead);
+                    if (side != 0)
+                    {
+                        desired = Mathf.Clamp(
+                            ahead.Lateral + side * LateralPassOffset, -4.45f, 4.45f);
+                        r.LateralRate = 3.1f;
+                    }
+                    else
+                    {
+                        desired = ahead.Lateral; // no room: queue behind
+                    }
+                }
+                else if (gap < 17f &&
+                         Mathf.Abs(r.Lateral - ahead.Lateral) < LateralClearance)
+                {
+                    // Following: settle onto the leader's line instead of
+                    // wandering across its rear wing.
+                    desired = Mathf.Lerp(desired, ahead.Lateral, 0.65f);
+                }
+            }
+            r.LateralTarget = Mathf.Clamp(desired, -4.45f, 4.45f);
+        }
+
+        private void ApplyTrafficCaps(float dt)
+        {
+            foreach (Racer r in racers)
+            {
+                // Stalled alongside with no pace advantage: lift and tuck
+                // back in rather than blocking the road side by side.
+                Racer nearest;
+                float nearestGap;
+                bool hasAhead = FindAhead(r, 70f, out nearest, out nearestGap);
+                bool swapTrailer = swapRequested && swapLeader != null &&
+                                   r.IsPlayer && r != swapLeader;
+                if (hasAhead && nearestGap < MinLongGap &&
+                    Mathf.Abs(r.Lateral - nearest.Lateral) >= LateralClearance &&
+                    !swapTrailer &&
+                    r.TargetSpeedKmh < nearest.SpeedKmh + 3f)
+                {
+                    r.AlongsideTimer += dt;
+                    if (r.AlongsideTimer > 7f)
+                        r.TargetSpeedKmh = Mathf.Min(r.TargetSpeedKmh,
+                            Mathf.Max(0f, nearest.SpeedKmh - 14f));
+                }
+                else
+                {
+                    r.AlongsideTimer = 0f;
+                }
+
+                // Speed matching against EVERY car ahead in the same lane
+                // (not just the nearest), so a third car cannot close on
+                // the leader while alongside the car between them.
+                float curvature01 = Mathf.Clamp01(
+                    track.CurvatureAhead(r.Distance + 55f) * 2.4f);
+                float desiredGap = MinLongGap + 1.3f + curvature01 * 2.7f;
+                foreach (Racer o in racers)
+                {
+                    if (o == r) continue;
+                    float gap = GapAhead(r, o);
+                    if (gap <= 0.01f || gap > 70f) continue;
+                    if (Mathf.Abs(r.Lateral - o.Lateral) >= LateralClearance)
+                        continue; // clear lane: free to pass
+                    float allowedClosing = Mathf.Clamp(
+                        (gap - desiredGap) * 2.4f, -18f, 55f);
+                    float cap = o.SpeedKmh + allowedClosing;
+                    // Already moving out to pass and still room to arrive:
+                    // allow a little extra closing so the move develops.
+                    if (Mathf.Abs(r.LateralTarget - o.Lateral) >= 2.35f &&
+                        gap > MinLongGap + 1.5f)
+                        cap += 12f;
+                    r.TargetSpeedKmh = Mathf.Min(r.TargetSpeedKmh,
+                        Mathf.Max(0f, cap));
+                }
+
+                // HOLD: trailer may close to ~9 m and no further; if it is
+                // alongside when the order is given it lifts and drops
+                // back instead of completing the pass.
+                if (holdPosition && holdLeader != null && r.IsPlayer &&
+                    r != holdLeader)
+                {
+                    float gap = holdLeader.Distance - r.Distance;
+                    float cap = gap < 8.5f
+                        ? holdLeader.SpeedKmh - 20f
+                        : holdLeader.SpeedKmh +
+                          Mathf.Clamp((gap - 9f) * 2f, -10f, 35f);
+                    r.TargetSpeedKmh = Mathf.Min(r.TargetSpeedKmh,
+                        Mathf.Max(0f, cap));
+                }
+
+                // SWAP: once the trailer has a clear lane (or is still far
+                // back), guarantee the speed to complete the move.
+                if (swapTrailer)
+                {
+                    float gap = swapLeader.Distance - r.Distance;
+                    if (gap > -2f && gap < 80f &&
+                        (Mathf.Abs(r.Lateral - swapLeader.Lateral) >= LateralClearance ||
+                         gap > 16f))
+                    {
+                        r.TargetSpeedKmh = Mathf.Max(r.TargetSpeedKmh,
+                            Mathf.Min(swapLeader.TargetSpeedKmh + 22f,
+                                      swapLeader.SpeedKmh + 26f));
+                    }
+                }
+            }
+        }
+
+        // A lateral move may never carry a car into the side of a car it
+        // is longitudinally alongside: outside the clearance zone it is
+        // clamped at the zone edge, inside the zone it may only move
+        // away. Lane changes behind a car (gap > 7.2 m) are unrestricted.
+        private float GuardLateralMove(Racer r, float prevLat, float newLat)
+        {
+            foreach (Racer o in racers)
+            {
+                if (o == r) continue;
+                if (Mathf.Abs(GapAhead(r, o)) >= 7.2f) continue;
+                float prevDiff = prevLat - o.Lateral;
+                if (prevDiff >= 2.35f)
+                    newLat = Mathf.Max(newLat, o.Lateral + 2.35f);
+                else if (prevDiff <= -2.35f)
+                    newLat = Mathf.Min(newLat, o.Lateral - 2.35f);
+                else if (Mathf.Abs(newLat - o.Lateral) < Mathf.Abs(prevDiff))
+                    newLat = prevLat;
+            }
+            return newLat;
+        }
+
+        // Hard guarantee: same-lane pairs (lateral < 2.2 m) keep at least
+        // 6.5 m centre-to-centre. Only the following car is ever moved
+        // (backwards, by the exact shortfall) and its speed is matched to
+        // the leader, so corrections stay small and never shove a leader
+        // forward. Iterated front-to-back by progress so a chain of cars
+        // compressing into a corner resolves in one frame.
+        private void ResolveSeparation(float dt)
+        {
+            // HOLD order guarantee: trailer's nose never gets ahead.
+            if (holdPosition && holdLeader != null)
+            {
+                Racer trailer = OtherPlayer(holdLeader);
+                if (trailer.Distance > holdLeader.Distance - 1f)
+                {
+                    trailer.Distance = holdLeader.Distance - 1f;
+                    trailer.SpeedKmh = Mathf.Min(trailer.SpeedKmh,
+                        holdLeader.SpeedKmh);
+                }
+            }
+
+            List<Racer> sorted = new List<Racer>(racers);
+            sorted.Sort((x, y) => y.Distance.CompareTo(x.Distance));
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int i = 0; i < sorted.Count; i++)
+                {
+                    Racer back = sorted[i];
+                    for (int j = 0; j < sorted.Count; j++)
+                    {
+                        if (i == j) continue;
+                        Racer front = sorted[j];
+                        float gap = GapAhead(back, front);
+                        if (gap >= MinLongGap || gap < 0f) continue;
+                        if (gap == 0f && i < j) continue; // exact tie: one side only
+                        float latDiff = Mathf.Abs(back.Lateral - front.Lateral);
+                        if (latDiff >= LateralClearance) continue;
+                        back.Distance -= MinLongGap - gap;
+                        back.SpeedKmh = Mathf.Min(back.SpeedKmh, front.SpeedKmh);
+                        back.TargetSpeedKmh = Mathf.Min(back.TargetSpeedKmh,
+                            front.SpeedKmh + 5f);
+                        // Nudge sideways out of the lane, gently, so the
+                        // pair can separate instead of queueing forever.
+                        float dir = back.Lateral >= front.Lateral ? 1f : -1f;
+                        back.Lateral = Mathf.Clamp(
+                            back.Lateral + dir * 1.2f * dt,
+                            -TrackLateralLimit, TrackLateralLimit);
+                    }
+                }
+            }
         }
 
         private Racer OtherPlayer(Racer r)
@@ -406,8 +717,10 @@ namespace F1ManagerPrototype
                 Vector3 tangent;
                 track.Sample(r.Distance, out pos, out tangent);
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
-                // Body language: pitch under accel/braking, roll and a
-                // slight yaw slip through corners, tiny ride-height bob.
+                // Body language, clamped hard: pitch under accel/braking,
+                // roll and a slight yaw slip through corners. The old
+                // 2.2-degree pitch dropped the front wing (z=3.18) by
+                // ~12 cm, straight through the asphalt.
                 float accel = dt > 0.0001f ? (r.SpeedKmh - r.PrevSpeed) / dt : 0f;
                 r.PrevSpeed = r.SpeedKmh;
                 float curvature = track.CurvatureAhead(r.Distance + 18f);
@@ -416,20 +729,36 @@ namespace F1ManagerPrototype
                 track.Sample(r.Distance + 30f, out aheadPos, out aheadTangent);
                 float turnSign = Mathf.Sign(Vector3.Cross(tangent, aheadTangent).y);
                 float speed01 = Mathf.Clamp01(r.SpeedKmh / 320f);
-                float pitch = Mathf.Clamp(-accel * 0.012f, -1.6f, 2.2f);
-                float roll = turnSign * Mathf.Clamp01(curvature * 2.2f) * 2.4f * speed01;
-                float bob = Mathf.Sin(r.Distance * 0.55f + r.Position * 2.1f) *
-                            0.012f * speed01;
-                r.Root.position = pos + side * r.Lateral +
-                                  Vector3.up * (0.02f + bob);
+                float pitch = Mathf.Clamp(-accel * 0.006f, -0.65f, 0.85f);
+                float roll = Mathf.Clamp(
+                    turnSign * Mathf.Clamp01(curvature * 2.2f) * 1.5f * speed01,
+                    -1.5f, 1.5f);
+                float yawSlip = Mathf.Clamp(turnSign * curvature * 1.2f, -1.2f, 1.2f);
+                // Bounce only ever lifts, never digs in.
+                float bob = (0.5f + 0.5f * Mathf.Sin(
+                    r.Distance * 0.55f + r.Position * 2.1f)) * 0.006f * speed01;
+                // Ride height: tyre bottom sits 0.01 m below the car root,
+                // asphalt top is at 0.03 m, racing-line ribbon at 0.038 m.
+                // Base height clears both, plus exact compensation for the
+                // axle drop pitch/roll would otherwise cause, so floor,
+                // wings and tyres never go below the asphalt.
+                float pitchDrop = Mathf.Sin(Mathf.Abs(pitch) * Mathf.Deg2Rad) * 1.85f;
+                float rollDrop = Mathf.Sin(Mathf.Abs(roll) * Mathf.Deg2Rad) * 0.95f;
+                float ride = AsphaltHeight + 0.018f + pitchDrop + rollDrop + bob;
+                float lateral = Mathf.Clamp(r.Lateral,
+                    -TrackLateralLimit, TrackLateralLimit);
+                r.Root.position = new Vector3(
+                    pos.x + side.x * lateral,
+                    Mathf.Max(pos.y, 0f) + ride,
+                    pos.z + side.z * lateral);
                 if (tangent.sqrMagnitude > 0.001f)
                 {
                     Quaternion heading = Quaternion.LookRotation(tangent, Vector3.up);
                     r.Root.rotation = heading *
-                        Quaternion.Euler(pitch, turnSign * curvature * 2.0f, roll);
+                        Quaternion.Euler(pitch, yawSlip, roll);
                 }
 
-                r.WheelAngle += r.SpeedKmh / 3.6f / 0.36f * Mathf.Rad2Deg * dt;
+                r.WheelAngle += r.SpeedKmh / 3.6f / 0.38f * Mathf.Rad2Deg * dt;
                 float steer = turnSign * Mathf.Clamp01(curvature * 2.4f) * 17f;
                 for (int i = 0; i < r.Wheels.Length; i++)
                 {
@@ -461,8 +790,8 @@ namespace F1ManagerPrototype
                 bool portraitCam = Screen.height > Screen.width;
                 // Portrait: pull back, rise and widen FOV so the car is
                 // not cropped by the narrow frame; centre it (no offset).
-                float back = 7.6f + speed01 * 1.7f + (portraitCam ? 3.4f : 0f);
-                float height = 1.82f + speed01 * 0.45f + (portraitCam ? 1.0f : 0f);
+                float back = 8.0f + speed01 * 1.8f + (portraitCam ? 3.4f : 0f);
+                float height = 1.95f + speed01 * 0.5f + (portraitCam ? 1.0f : 0f);
                 Vector3 desired = heroPos - forward * back +
                                   side * (portraitCam ? 0f : 0.65f) +
                                   Vector3.up * height;
@@ -490,8 +819,8 @@ namespace F1ManagerPrototype
             {
                 // T-cam style: just above the airbox, halo in frame edges.
                 Vector3 side = new Vector3(forward.z, 0f, -forward.x);
-                cam.transform.position = heroPos + forward * -0.55f +
-                    side * 0.06f + Vector3.up * 1.42f +
+                cam.transform.position = heroPos + forward * -0.75f +
+                    side * 0.06f + Vector3.up * 1.48f +
                     Vector3.up * Mathf.Sin(Time.time * 41f) * 0.008f * speed01;
                 cam.transform.LookAt(heroPos + forward * 42f + Vector3.up * 0.85f);
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView,
@@ -535,6 +864,51 @@ namespace F1ManagerPrototype
                 float fov = Mathf.Clamp(2400f / Mathf.Max(30f, dist), 17f, 36f);
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, dt * 3f);
             }
+            ClampCamera(heroPos, forward);
+        }
+
+        // Camera collision/height guard, applied after every mode has
+        // placed the camera (including lerps between modes): never below
+        // a safe height over the asphalt, never outside the catch fence
+        // (lateral +/-14.5 m, top ~5.25 m) while below its top, and never
+        // inside the hero car. Broadcast spots already sit at 6.5-9 m.
+        private void ClampCamera(Vector3 heroPos, Vector3 forward)
+        {
+            Vector3 p = cam.transform.position;
+            Vector3 before = p;
+            float minY = cameraMode == CameraMode.Onboard ? 1.18f
+                : cameraMode == CameraMode.Broadcast ? 6.0f
+                : cameraMode == CameraMode.Helicopter ? 8.0f : 1.25f;
+            p.y = Mathf.Max(p.y, minY);
+            if (p.y < 6.0f && cameraMode != CameraMode.Onboard)
+            {
+                Vector3 centre;
+                Vector3 tangent;
+                track.Sample(Hero().Distance, out centre, out tangent);
+                Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
+                float lat = Vector3.Dot(p - centre, side);
+                float clamped = Mathf.Clamp(lat, -11.5f, 11.5f);
+                p += side * (clamped - lat);
+                Vector3 toCam = p - heroPos;
+                toCam.y = 0f;
+                float dist = toCam.magnitude;
+                if (dist > 0.001f && dist < 3.4f)
+                {
+                    Vector3 pushed = heroPos + toCam / dist * 3.4f;
+                    p.x = pushed.x;
+                    p.z = pushed.z;
+                }
+            }
+            cam.transform.position = p;
+            if ((p - before).sqrMagnitude > 0.0001f &&
+                cameraMode != CameraMode.Onboard)
+            {
+                // Re-aim after a real correction (bank roll is dropped
+                // for that frame rather than clipping through scenery).
+                cam.transform.LookAt(cameraMode == CameraMode.Broadcast
+                    ? broadcastLook
+                    : heroPos + forward * 12f + Vector3.up * 1.0f);
+            }
         }
 
         // Portrait/landscape adaptation without forcing orientation.
@@ -551,18 +925,28 @@ namespace F1ManagerPrototype
             float aspect = h > 0 ? w / (float)h : 1.78f;
             bool portrait = aspect < 1.05f;
             // Reference resolution matches the orientation so panels are
-            // laid out in a frame shaped like the phone.
+            // laid out in a frame shaped like the phone. Landscape uses a
+            // smaller reference than before (1200x675, was 1280x720) so
+            // the whole HUD renders larger on a phone held sideways.
             Vector2 reference = portrait
                 ? new Vector2(720f, 1280f)
-                : new Vector2(1280f, 720f);
+                : new Vector2(1200f, 675f);
+            hudScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            hudScaler.screenMatchMode =
+                CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             hudScaler.referenceResolution = reference;
             // Match the dimension that keeps BOTH canvas axes at or above
             // the reference, so edge-anchored panels can never be cropped
             // or overlap on extra-wide / extra-tall phones: wider than the
             // reference aspect -> match height (extra width), narrower ->
-            // match width (extra height).
+            // match width (extra height). The overlay canvas itself
+            // always fills the screen; the camera rect is pinned full too.
             float refAspect = reference.x / reference.y;
             hudScaler.matchWidthOrHeight = aspect >= refAspect ? 1f : 0f;
+            if (cam != null) cam.rect = new Rect(0f, 0f, 1f, 1f);
+            if (rotateRt != null) rotateRt.gameObject.SetActive(portrait);
+            if (fullscreenText != null)
+                fullscreenText.text = Screen.fullScreen ? "EXIT FULL" : "FULLSCREEN";
             if (!layoutInit || portrait != layoutPortrait)
             {
                 layoutInit = true;
@@ -572,7 +956,7 @@ namespace F1ManagerPrototype
         }
 
         // Compact HUD that fits inside the reference frame in both
-        // orientations. Portrait frame is 720x1280, landscape 1280x720;
+        // orientations. Portrait frame is 720x1280, landscape 1200x675;
         // every panel below is anchored to an edge with a margin, and the
         // scaler match rule above guarantees the canvas is never smaller
         // than the reference on either axis.
@@ -590,6 +974,13 @@ namespace F1ManagerPrototype
         private void LayoutHud(bool portrait)
         {
             if (towerRt == null) return;
+            if (rotateRt != null)
+            {
+                rotateRt.gameObject.SetActive(portrait);
+                if (portrait)
+                    SetRect(rotateRt, new Vector2(0.5f, 0.5f),
+                        new Vector2(0f, -215f), new Vector2(640f, 104f));
+            }
             if (portrait)
             {
                 // Leaderboard top-left, fullscreen + sector top-right.
@@ -628,35 +1019,39 @@ namespace F1ManagerPrototype
             }
             else
             {
+                // Landscape frame is 1200x675; panels/fonts are larger
+                // than the old 1280x720 layout so text and touch targets
+                // stay readable on a phone.
                 SetRect(towerRt, new Vector2(0f, 1f),
-                    new Vector2(14f, -14f), new Vector2(215f, 372f));
-                if (timingText != null) timingText.fontSize = 17;
+                    new Vector2(14f, -14f), new Vector2(228f, 368f));
+                if (timingText != null) timingText.fontSize = 19;
                 SetRect(fullscreenRt, new Vector2(1f, 1f),
-                    new Vector2(-14f, -14f), new Vector2(176f, 48f));
-                if (fullscreenText != null) fullscreenText.fontSize = 18;
+                    new Vector2(-14f, -14f), new Vector2(204f, 58f));
+                if (fullscreenText != null) fullscreenText.fontSize = 21;
                 SetRect(sectorRt, new Vector2(1f, 1f),
-                    new Vector2(-14f, -74f), new Vector2(210f, 54f));
-                if (sectorText != null) sectorText.fontSize = 24;
+                    new Vector2(-14f, -84f), new Vector2(228f, 58f));
+                if (sectorText != null) sectorText.fontSize = 26;
                 SetRect(radioRt, new Vector2(0.5f, 1f),
-                    new Vector2(0f, -14f), new Vector2(560f, 48f));
-                if (radioText != null) radioText.fontSize = 18;
+                    new Vector2(0f, -14f), new Vector2(520f, 50f));
+                if (radioText != null) radioText.fontSize = 19;
                 SetRect(mapRt, new Vector2(0f, 0f),
-                    new Vector2(14f, 14f), new Vector2(190f, 150f));
+                    new Vector2(14f, 14f), new Vector2(200f, 152f));
                 SetRect(heroRt, new Vector2(1f, 0f),
-                    new Vector2(-14f, 14f), new Vector2(282f, 132f));
-                if (heroText != null) heroText.fontSize = 38;
+                    new Vector2(-14f, 14f), new Vector2(282f, 140f));
+                if (heroText != null) heroText.fontSize = 40;
                 SetRect(modeRt, new Vector2(0.5f, 0f),
-                    new Vector2(0f, 84f), new Vector2(460f, 34f));
-                if (modeText != null) modeText.fontSize = 17;
-                // One row of 7, narrow enough to clear map and speed block.
+                    new Vector2(0f, 92f), new Vector2(500f, 36f));
+                if (modeText != null) modeText.fontSize = 18;
+                // One row of 7, clear of minimap (ends x=214) and the
+                // speed block (starts x=904) in the 1200-wide frame.
                 SetRect(barRt, new Vector2(0.5f, 0f),
-                    new Vector2(0f, 14f), new Vector2(678f, 62f));
+                    new Vector2(0f, 14f), new Vector2(600f, 64f));
                 if (orderGrid != null)
                 {
                     orderGrid.constraintCount = 7;
-                    orderGrid.cellSize = new Vector2(90f, 54f);
+                    orderGrid.cellSize = new Vector2(78f, 56f);
                 }
-                foreach (Text t in orderButtonTexts) t.fontSize = 15;
+                foreach (Text t in orderButtonTexts) t.fontSize = 14;
             }
         }
 
@@ -715,7 +1110,7 @@ namespace F1ManagerPrototype
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             hudScaler = canvasGo.AddComponent<CanvasScaler>();
             hudScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            hudScaler.referenceResolution = new Vector2(1280f, 720f);
+            hudScaler.referenceResolution = new Vector2(1200f, 675f);
             hudScaler.matchWidthOrHeight = 0.5f;
             lastScreenWidth = 0;
             lastScreenHeight = 0;
@@ -865,12 +1260,17 @@ namespace F1ManagerPrototype
                 swapRequested = true;
                 swapLeader = racers[2].Distance > racers[3].Distance ? racers[2] : racers[3];
                 holdPosition = false;
+                holdLeader = null;
                 SetRadio("Engineer: Team order, swap positions, no fighting.");
             });
             AddButton(bar.transform, "HOLD", () =>
             {
                 holdPosition = !holdPosition;
+                holdLeader = holdPosition
+                    ? (racers[2].Distance > racers[3].Distance ? racers[2] : racers[3])
+                    : null;
                 swapRequested = false;
+                swapLeader = null;
                 SetRadio(holdPosition
                     ? "Engineer: Hold position, do not attack each other."
                     : "Engineer: Free to race each other now.");
@@ -892,7 +1292,8 @@ namespace F1ManagerPrototype
             fsRt.anchoredPosition = new Vector2(-14f, -14f);
             fsRt.sizeDelta = new Vector2(176f, 48f);
             Image fsImg = fsGo.AddComponent<Image>();
-            fsImg.color = new Color(0.05f, 0.07f, 0.12f, 0.88f);
+            // Same red as the order buttons so it is impossible to miss.
+            fsImg.color = new Color(0.75f, 0.05f, 0.08f, 0.95f);
             Button fsButton = fsGo.AddComponent<Button>();
             fsButton.targetGraphic = fsImg;
             fsButton.onClick.AddListener(ToggleFullscreen);
@@ -901,12 +1302,32 @@ namespace F1ManagerPrototype
             fsText.fontStyle = FontStyle.Bold;
             Stretch(fsText.rectTransform, 2f);
 
+            // Rotate-to-landscape prompt (portrait only, non-blocking:
+            // raycasts pass through so the FULLSCREEN button and order
+            // buttons stay tappable underneath it).
+            GameObject rotatePanel = Panel(canvasGo.transform, new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -215f), new Vector2(640f, 104f));
+            rotateRt = rotatePanel.GetComponent<RectTransform>();
+            rotatePanel.GetComponent<Image>().color =
+                new Color(0.02f, 0.03f, 0.05f, 0.88f);
+            rotatePanel.GetComponent<Image>().raycastTarget = false;
+            Text rotateText = Label(rotatePanel.transform,
+                "<size=27><b>ROTATE TO LANDSCAPE</b></size>\n" +
+                "<size=19>Tap FULLSCREEN, then turn your phone sideways.</size>",
+                27, TextAnchor.MiddleCenter);
+            rotateText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            rotateText.lineSpacing = 1.2f;
+            Stretch(rotateText.rectTransform, 10f);
+            rotatePanel.SetActive(false);
+
             GameObject modePanel = Panel(canvasGo.transform, new Vector2(0.5f, 0f),
                 new Vector2(0f, 84f), new Vector2(460f, 34f));
             modeRt = modePanel.GetComponent<RectTransform>();
             modeText = Label(modePanel.transform, "", 17, TextAnchor.MiddleCenter);
             modeText.horizontalOverflow = HorizontalWrapMode.Wrap;
             Stretch(modeText.rectTransform, 4f);
+            if (rotateRt != null) rotateRt.SetAsLastSibling();
+            if (fullscreenRt != null) fullscreenRt.SetAsLastSibling();
         }
 
         private string CameraName()
@@ -1088,8 +1509,8 @@ namespace F1ManagerPrototype
             Vector3 vp = cam.WorldToViewportPoint(
                 cam.transform.position + SunDirection * 400f);
             RectTransform rt = sunGlare.rectTransform;
-            float refW = layoutPortrait ? 720f : 1280f;
-            float refH = layoutPortrait ? 1280f : 720f;
+            float refW = layoutPortrait ? 720f : 1200f;
+            float refH = layoutPortrait ? 1280f : 675f;
             rt.anchoredPosition = new Vector2(
                 (vp.x - 0.5f) * refW, (vp.y - 0.5f) * refH);
         }
