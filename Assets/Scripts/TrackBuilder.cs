@@ -51,7 +51,11 @@ namespace F1ManagerPrototype
     /// WebGL/iPhone budget: shared materials/textures and merged
     /// batches for every repeated prop (boards, fence posts, tyres,
     /// cones, trees), so the whole circuit is a few hundred draw
-    /// calls instead of a few thousand.
+    /// calls instead of a few thousand. Grandstand / pit building /
+    /// billboard / Ferris-wheel static boxes are merged per material
+    /// after construction (MergeStaticChildren), which pays for the
+    /// denser roadside detail (shrubs, crew, marshal figures, tyre
+    /// belts, gantry truss) without raising the draw-call count.
     ///
     /// Anti-clipping design (the old build flickered and folded):
     ///  - Ground layers never overlap in plan view. Grass, runoff,
@@ -115,6 +119,7 @@ namespace F1ManagerPrototype
             BuildApronsAndGravel(parent, data);
             BuildStartStraightFurniture(parent, data);
             BuildScenery(parent, data);
+            BuildRoadsideDetail(parent, data);
             BuildAdBoardLining(parent, data);
             BuildCatchFencing(parent, data);
             BuildFerrisWheel(parent);
@@ -184,35 +189,54 @@ namespace F1ManagerPrototype
         {
             // Runoff aprons (outside the kerbs only, sloping down to a
             // skirt that meets the grass). u=0 is the inner edge.
+            // Painted runoff with a shallow drainage channel just
+            // outside the kerb; the dip catches a shadow line so the
+            // runoff reads as a built surface, not a flat decal.
             RibbonProfile(parent, centerline, "Runoff L",
-                new[] { -13.8f, -13.55f, -8.25f },
-                new[] { GrassY, RunoffOuterY, RunoffInnerY },
-                new[] { 1f, 0.96f, 0f },
-                MaterialWithTexture(RunoffTexture(), 1.3f, 2.4f, 0.18f));
+                new[] { -13.8f, -13.55f, -10.6f, -8.65f, -8.25f },
+                new[] { GrassY, RunoffOuterY, -0.085f, -0.10f,
+                        RunoffInnerY },
+                new[] { 1f, 0.96f, 0.42f, 0.07f, 0f },
+                MaterialWithTexture(RunoffTexture(), 1.3f, 2.4f, 0.34f),
+                0.055f);
             RibbonProfile(parent, centerline, "Runoff R",
-                new[] { 8.25f, 13.55f, 13.8f },
-                new[] { RunoffInnerY, RunoffOuterY, GrassY },
-                new[] { 0f, 0.96f, 1f },
-                MaterialWithTexture(RunoffTexture(), 1.3f, 2.4f, 0.18f));
+                new[] { 8.25f, 8.65f, 10.6f, 13.55f, 13.8f },
+                new[] { RunoffInnerY, -0.10f, -0.085f, RunoffOuterY,
+                        GrassY },
+                new[] { 0f, 0.07f, 0.42f, 0.96f, 1f },
+                MaterialWithTexture(RunoffTexture(), 1.3f, 2.4f, 0.34f),
+                0.055f);
             // Asphalt with a small edge chamfer down to the kerb base.
             // Edge lines + racing line are in the texture (u edges /
             // centre), so nothing is layered on top of it.
+            // Crowned asphalt: 2 cm crown, dished polished wheel
+            // tracks either side. The profile normals break the sun
+            // specular into bands (sheen) instead of one flat plastic
+            // highlight; edges stay at y=0 for the car contact patch.
+            // vScale 0.04 = 25 m texture tile, so patches/tyre marks
+            // do not visibly repeat every few car lengths.
             RibbonProfile(parent, centerline, "Asphalt",
-                new[] { -7.05f, -7f, 7f, 7.05f },
-                new[] { -0.05f, AsphaltY, AsphaltY, -0.05f },
-                new[] { 0.045f, 0f, 1f, 0.955f },
-                MaterialWithTexture(AsphaltTexture(), 1f, 1f, 0.62f));
+                new[] { -7.05f, -7f, -4.6f, -2.2f, 0f, 2.2f, 4.6f, 7f,
+                        7.05f },
+                new[] { -0.05f, AsphaltY, -0.012f, 0.008f, 0.02f,
+                        0.008f, -0.012f, AsphaltY, -0.05f },
+                new[] { 0.045f, 0f, 0.171f, 0.343f, 0.5f, 0.657f,
+                        0.829f, 1f, 0.955f },
+                MaterialWithTexture(AsphaltTexture(), 1f, 1f, 0.54f),
+                0.04f);
             // Raised, chamfered kerbs butting against the asphalt.
+            // Kerbs with a raised outer ridge and a shallow groove,
+            // like a real sausage-profile kerb catching the light.
             RibbonProfile(parent, centerline, "Kerb L",
-                new[] { -8.2f, -8.12f, -7.12f, -7.02f },
-                new[] { -0.06f, 0.055f, KerbTopY, 0f },
-                new[] { 1f, 0.92f, 0.08f, 0f },
-                MaterialWithTexture(KerbTexture(), 1f, 6f, 0.4f));
+                new[] { -8.2f, -8.12f, -7.78f, -7.48f, -7.12f, -7.02f },
+                new[] { -0.06f, 0.05f, 0.088f, 0.058f, KerbTopY, 0f },
+                new[] { 1f, 0.92f, 0.64f, 0.38f, 0.08f, 0f },
+                MaterialWithTexture(KerbTexture(), 1f, 6f, 0.36f));
             RibbonProfile(parent, centerline, "Kerb R",
-                new[] { 7.02f, 7.12f, 8.12f, 8.2f },
-                new[] { 0f, KerbTopY, 0.055f, -0.06f },
-                new[] { 0f, 0.08f, 0.92f, 1f },
-                MaterialWithTexture(KerbTexture(), 1f, 6f, 0.4f));
+                new[] { 7.02f, 7.12f, 7.48f, 7.78f, 8.12f, 8.2f },
+                new[] { 0f, KerbTopY, 0.058f, 0.088f, 0.05f, -0.06f },
+                new[] { 0f, 0.08f, 0.38f, 0.64f, 0.92f, 1f },
+                MaterialWithTexture(KerbTexture(), 1f, 6f, 0.36f));
         }
 
         // Full-loop ribbon with a cross-section profile. Vertices are
@@ -221,7 +245,8 @@ namespace F1ManagerPrototype
         // the local corner radius so the inside edge cannot fold.
         private static void RibbonProfile(Transform parent,
             List<Vector3> centerline, string name, float[] offsets,
-            float[] heights, float[] us, Material material)
+            float[] heights, float[] us, Material material,
+            float vScale = 0.08f)
         {
             int n = centerline.Count;
             int m = offsets.Length;
@@ -257,7 +282,7 @@ namespace F1ManagerPrototype
                         off = innerSign * Mathf.Min(Mathf.Abs(off), maxInner);
                     verts[i * m + j] = p + side * off +
                                        Vector3.up * heights[j];
-                    uvs[i * m + j] = new Vector2(us[j], distance * 0.08f);
+                    uvs[i * m + j] = new Vector2(us[j], distance * vScale);
                 }
                 distance += Vector3.Distance(p, next);
 
@@ -353,7 +378,7 @@ namespace F1ManagerPrototype
             // 20 m texture tiles both ways (plane is 900 x 700 m), so
             // the mowing stripes in the texture read at ~5 m.
             ground.GetComponent<MeshRenderer>().sharedMaterial =
-                MaterialWithTexture(GrassTexture(), 45f, 35f, 0.06f);
+                MaterialWithTexture(GrassTexture(), 45f, 35f, 0.04f);
             ground.GetComponent<MeshRenderer>().shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             Object.Destroy(ground.GetComponent<Collider>());
@@ -381,20 +406,22 @@ namespace F1ManagerPrototype
 
             Material gravelMat = MaterialWithTexture(GravelTexture(),
                 2f, 2.4f, 0.05f);
-            float[] gOff = { 13.6f, 13.85f, 19.8f, 20.05f };
-            float[] gH = { -0.12f, -0.08f, -0.08f, GrassY };
-            float[] gU = { 0f, 0.04f, 0.96f, 1f };
+            // Raised outer berm so the trap has a built edge and a
+            // shadow line instead of fading flat into the grass.
+            float[] gOff = { 13.6f, 13.85f, 18.9f, 19.7f, 20.05f };
+            float[] gH = { -0.12f, -0.08f, -0.08f, 0.02f, GrassY };
+            float[] gU = { 0f, 0.04f, 0.82f, 0.94f, 1f };
             // Outside Turn 1 and the final corner (positive side).
             RibbonRange(parent, data, "Gravel Turn 1", 212f, 332f,
                 gOff, gH, gU, gravelMat, GrassY);
             RibbonRange(parent, data, "Gravel Final", 688f, 766f,
                 gOff, gH, gU, gravelMat, GrassY);
             // Esses: gravel both sides, narrower.
-            float[] eOff = { 13.6f, 13.85f, 18.3f, 18.55f };
+            float[] eOff = { 13.6f, 13.85f, 17.5f, 18.25f, 18.55f };
             RibbonRange(parent, data, "Gravel Esses R", 358f, 545f,
                 eOff, gH, gU, gravelMat, GrassY);
-            float[] eOffL = { -18.55f, -18.3f, -13.85f, -13.6f };
-            float[] eUL = { 1f, 0.96f, 0.04f, 0f };
+            float[] eOffL = { -18.55f, -18.25f, -17.5f, -13.85f, -13.6f };
+            float[] eUL = { 1f, 0.94f, 0.82f, 0.04f, 0f };
             RibbonRange(parent, data, "Gravel Esses L", 358f, 545f,
                 eOffL, gH, eUL, gravelMat, GrassY);
         }
@@ -441,6 +468,11 @@ namespace F1ManagerPrototype
                 side = new Vector3(tangent.z, 0f, -tangent.x);
                 armcoPosts.AddBox(pos + side * 11.85f + Vector3.up * 0.3f,
                     new Vector3(0.18f, 1.0f, 0.18f), yaw);
+                // Red reflector plate on the armco face every segment.
+                GetBatch(Flat(new Color(0.85f, 0.10f, 0.12f)),
+                    "Armco Reflectors", false).AddBox(
+                    c - side * 0.10f + Vector3.up * 0.72f,
+                    new Vector3(0.06f, 0.20f, 0.55f), yaw);
             }
             MeshBatch blockRed = GetBatch(
                 Flat(new Color(0.82f, 0.08f, 0.09f)), "Barrier Blocks", false);
@@ -482,8 +514,8 @@ namespace F1ManagerPrototype
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
                 Cone(parent, pos - side * 16.9f + Vector3.up * 0.02f, 1f);
             }
-            Material screenMat = EmissionMat(new Color(0.04f, 0.10f, 0.16f),
-                new Color(0.10f, 0.35f, 0.55f));
+            Material screenMat = TexturedEmissionMat(ScreenTexture(),
+                1f, 1f, new Color(0.30f, 0.38f, 0.45f));
             for (int i = 0; i < 4; i++)
             {
                 float sx = -30f + i * 36f;
@@ -500,8 +532,8 @@ namespace F1ManagerPrototype
 
             // Floodlight pylons around the circuit, heads aimed at
             // the track with an emissive lamp panel on the track side.
-            Material lampMat = EmissionMat(new Color(0.92f, 0.94f, 0.96f),
-                new Color(0.55f, 0.58f, 0.62f));
+            Material lampMat = TexturedEmissionMat(LampTexture(),
+                1f, 1f, new Color(0.42f, 0.44f, 0.46f));
             for (int i = 0; i < 8; i++)
             {
                 Vector3 pos, tangent;
@@ -552,16 +584,44 @@ namespace F1ManagerPrototype
                 Box(parent, "Marshal Light", mp + side * 1.28f +
                     Vector3.up * 1.35f, new Vector3(0.2f, 0.9f, 1.5f), yaw,
                     panelMat);
+                // Two orange-clad marshals, extinguisher and a flag
+                // pole beside the post (all batched, no extra draws
+                // beyond the shared figure batches).
+                for (int f = 0; f < 2; f++)
+                {
+                    Vector3 fp = mp + side * 2.1f +
+                        tangent * (f == 0 ? -1.4f : 1.5f);
+                    Figure(fp, yaw, new Color(0.92f, 0.45f, 0.08f),
+                        new Color(0.16f, 0.16f, 0.20f));
+                }
+                GetBatch(Flat(new Color(0.82f, 0.08f, 0.09f)),
+                    "Extinguishers", false).AddBox(
+                    mp + side * 1.7f + tangent * 2.3f + Vector3.up * 0.35f,
+                    new Vector3(0.28f, 0.7f, 0.28f), yaw);
+                MeshBatch flagPole = GetBatch(Flat(Color.gray),
+                    "Marshal Flag Poles", false);
+                flagPole.AddBox(mp - tangent * 2.6f + Vector3.up * 2.2f,
+                    new Vector3(0.07f, 4.4f, 0.07f), 0f);
+                GetBatch(Flat(new Color(0.95f, 0.78f, 0.10f)),
+                    "Marshal Flags", false).AddBox(
+                    mp - tangent * 2.6f + tangent * 0.55f +
+                    Vector3.up * 3.95f, new Vector3(0.05f, 0.75f, 1.1f),
+                    yaw);
                 RegisterObstacle(mp, 9f);
             }
 
             // Braking distance boards before Turn 1, sample-placed in
             // the clear band between armco and fence, facing the
             // approaching cars.
-            for (int i = 0; i < 3; i++)
+            // 150 / 100 / 50 boards before Turn 1 and before the
+            // final corner (clear of the tyre-wall runs, which start
+            // at 232 / 688).
+            float[] distAt = { 168f, 195f, 222f, 612f, 640f, 666f };
+            int[] distNum = { 150, 100, 50, 150, 100, 50 };
+            for (int i = 0; i < distAt.Length; i++)
             {
                 Vector3 pos, tangent;
-                data.Sample(168f + i * 27f, out pos, out tangent);
+                data.Sample(distAt[i], out pos, out tangent);
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
                 Vector3 bp = pos + side * 12.9f;
                 float yaw = Mathf.Atan2(tangent.x, tangent.z) * Mathf.Rad2Deg;
@@ -569,9 +629,8 @@ namespace F1ManagerPrototype
                     new Vector3(0.22f, 2.6f, 0.22f), 0f, Flat(Color.gray));
                 Box(parent, "Distance Board", bp + Vector3.up * 2.6f,
                     new Vector3(2.6f, 1.6f, 0.18f), yaw,
-                    MaterialWithTexture(
-                        BillboardTexture(new Color(0.08f, 0.08f, 0.10f)),
-                        1f, 1f));
+                    MaterialWithTexture(DistanceTexture(distNum[i]),
+                        1f, 1f, 0.4f));
                 RegisterObstacle(bp, 7f);
             }
 
@@ -639,6 +698,30 @@ namespace F1ManagerPrototype
                 new Vector3(0.5f, 1.5f, 15f), 0f,
                 MaterialWithTexture(
                     BillboardTexture(new Color(0.06f, 0.06f, 0.10f)), 2f, 1f));
+            // Truss diagonals, maintenance walkway and handrail on
+            // the gantry (batched beams), plus a green pit-exit
+            // light on the north leg.
+            MeshBatch truss = GetBatch(
+                FlatGloss(new Color(0.30f, 0.32f, 0.37f), 0.4f, 0.4f),
+                "Gantry Truss", true);
+            for (int i = 0; i < 9; i++)
+            {
+                float z0 = -9f + i * 2f;
+                truss.AddBeam(new Vector3(0.32f, 7.65f, z0),
+                    new Vector3(0.32f, 8.45f, z0 + 2f), 0.09f);
+                truss.AddBeam(new Vector3(0.32f, 8.45f, z0),
+                    new Vector3(0.32f, 7.65f, z0 + 2f), 0.09f);
+                truss.AddBeam(new Vector3(0f, 8.45f, z0),
+                    new Vector3(0f, 7.65f, z0), 0.09f);
+            }
+            truss.AddBox(new Vector3(0.55f, 8.52f, 0f),
+                new Vector3(0.9f, 0.08f, 18.6f), 0f);
+            truss.AddBox(new Vector3(0.95f, 9.05f, 0f),
+                new Vector3(0.06f, 0.06f, 18.6f), 0f);
+            Box(parent, "Pit Exit Light", new Vector3(-0.45f, 3.4f, 9f),
+                new Vector3(0.35f, 0.9f, 0.7f), 0f,
+                EmissionMat(new Color(0.05f, 0.55f, 0.18f),
+                    new Color(0.02f, 0.45f, 0.10f)));
             Material startLamp = EmissionMat(new Color(0.9f, 0.05f, 0.05f),
                 new Color(0.8f, 0.02f, 0.02f));
             for (int i = 0; i < 5; i++)
@@ -674,6 +757,9 @@ namespace F1ManagerPrototype
 
         private static void BuildPitBuilding(Transform parent)
         {
+            GameObject root = new GameObject("Pit Complex");
+            root.transform.SetParent(parent, false);
+            parent = root.transform;
             // Plinth so the building never floats above the grass.
             Box(parent, "Pit Plinth", new Vector3(25f, -0.09f, 31f),
                 new Vector3(138f, 0.18f, 18f), 0f,
@@ -737,6 +823,46 @@ namespace F1ManagerPrototype
                 Box(parent, "Roof Unit", new Vector3(-25f + i * 20f, 15.75f, 32f),
                     new Vector3(7f, 1.3f, 6f), 0f,
                     Flat(new Color(0.55f, 0.58f, 0.62f)));
+            // Two open garage bays: dark interior, warm light strip,
+            // equipment silhouettes and a framed opening seated on
+            // the facade (front face 12 cm proud, no coplanar pair).
+            for (int b = 0; b < 2; b++)
+            {
+                float gx = -32f + (b == 0 ? 3 : 8) * 11.4f;
+                Box(parent, "Open Garage", new Vector3(gx, 2.35f, 21.62f),
+                    new Vector3(8.7f, 4.7f, 0.22f), 0f,
+                    Flat(new Color(0.05f, 0.055f, 0.07f)), false);
+                Box(parent, "Garage Interior Light",
+                    new Vector3(gx, 4.45f, 21.48f),
+                    new Vector3(7.6f, 0.22f, 0.10f), 0f,
+                    EmissionMat(new Color(1f, 0.92f, 0.78f),
+                        new Color(0.55f, 0.46f, 0.30f)), false);
+                Box(parent, "Garage Equipment",
+                    new Vector3(gx - 2.6f, 0.85f, 21.45f),
+                    new Vector3(2.4f, 1.7f, 0.18f), 0f,
+                    Flat(new Color(0.16f, 0.18f, 0.24f)), false);
+                Box(parent, "Garage Equipment",
+                    new Vector3(gx + 2.8f, 0.65f, 21.45f),
+                    new Vector3(1.8f, 1.3f, 0.18f), 0f,
+                    Flat(new Color(0.30f, 0.10f, 0.12f)), false);
+                Box(parent, "Garage Frame Top",
+                    new Vector3(gx, 4.82f, 21.55f),
+                    new Vector3(9.1f, 0.28f, 0.30f), 0f,
+                    Flat(new Color(0.82f, 0.08f, 0.09f)), false);
+            }
+            // Roof edge railing, duct run and antenna with beacon.
+            Box(parent, "Roof Rail", new Vector3(25f, 15.75f, 20.6f),
+                new Vector3(134f, 0.08f, 0.08f), 0f,
+                Flat(new Color(0.55f, 0.58f, 0.64f)), false);
+            Box(parent, "Roof Duct", new Vector3(25f, 15.55f, 36f),
+                new Vector3(110f, 0.9f, 1.6f), 0f,
+                FlatGloss(new Color(0.62f, 0.65f, 0.70f), 0.5f, 0.4f));
+            Box(parent, "Antenna Mast", new Vector3(82f, 19.5f, 34f),
+                new Vector3(0.16f, 9f, 0.16f), 0f, Flat(Color.gray));
+            Box(parent, "Antenna Beacon", new Vector3(82f, 24.1f, 34f),
+                new Vector3(0.45f, 0.45f, 0.45f), 0f,
+                EmissionMat(new Color(0.9f, 0.08f, 0.08f),
+                    new Color(0.7f, 0.03f, 0.03f)), false);
             // Flag poles on the pit roof.
             Color[] flagColors =
             {
@@ -750,8 +876,11 @@ namespace F1ManagerPrototype
                     new Vector3(0.1f, 4.8f, 0.1f), 0f, Flat(Color.gray));
                 Box(parent, "Pit Flag", new Vector3(fx + 1.4f, 19.0f, 24f),
                     new Vector3(2.8f, 1.7f, 0.06f), 0f,
-                    Flat(flagColors[i % flagColors.Length]));
+                    MaterialWithTexture(
+                        BillboardTexture(flagColors[i % flagColors.Length]),
+                        1f, 1f, 0.2f), false);
             }
+            MergeStaticChildren(parent, "Pit Building");
         }
 
         // ---- Scenery: tyre walls, trees, clouds, hills ----
@@ -762,6 +891,11 @@ namespace F1ManagerPrototype
             // corner, in the clear band inside the fence.
             TyreWallRun(data, 232f, 428f, 12.3f);
             TyreWallRun(data, 688f, 758f, 12.3f);
+            // Inside walls at Turn 1 / esses / final approach, same
+            // clear band mirrored (boards 10.6, fence 14.6).
+            TyreWallRun(data, 240f, 330f, -12.3f);
+            TyreWallRun(data, 370f, 530f, -12.3f);
+            TyreWallRun(data, 596f, 680f, -12.3f);
 
             // Tree line behind the fence (trunks at 24-31 m, canopy
             // reach ~7 m, so canopies clear the fence, boards and
@@ -812,12 +946,54 @@ namespace F1ManagerPrototype
                     80f + Mathf.Cos(angle) * 440f, -20f,
                     75f + Mathf.Sin(angle) * 370f);
                 hill.transform.localScale = new Vector3(290f, 95f, 195f);
+                // Hazy blue-green, leaf-noise textured so the hills
+                // read as forested ridges in aerial perspective, not
+                // smooth plastic domes.
                 hill.GetComponent<MeshRenderer>().sharedMaterial =
-                    Flat(i % 2 == 0 ? new Color(0.40f, 0.46f, 0.36f)
-                                    : new Color(0.47f, 0.50f, 0.39f));
+                    MaterialWithTexture(CanopyTexture(), 18f, 6f, 0.02f,
+                        i % 2 == 0 ? new Color(0.42f, 0.52f, 0.44f)
+                                   : new Color(0.50f, 0.56f, 0.46f));
                 hill.GetComponent<MeshRenderer>().shadowCastingMode =
                     UnityEngine.Rendering.ShadowCastingMode.Off;
                 Object.Destroy(hill.GetComponent<Collider>());
+            }
+            // Nearer, darker ridge layer for depth, plus distant
+            // transmission pylons and low industrial blocks on the
+            // horizon (batched silhouettes, well clear of the lap).
+            for (int i = 0; i < 5; i++)
+            {
+                GameObject ridge = GameObject.CreatePrimitive(
+                    PrimitiveType.Sphere);
+                ridge.name = "Ridge";
+                ridge.transform.SetParent(parent, false);
+                float angle = i / 5f * Mathf.PI * 2f + 0.55f;
+                ridge.transform.position = new Vector3(
+                    80f + Mathf.Cos(angle) * 330f, -26f,
+                    75f + Mathf.Sin(angle) * 285f);
+                ridge.transform.localScale = new Vector3(230f, 72f, 160f);
+                ridge.GetComponent<MeshRenderer>().sharedMaterial =
+                    MaterialWithTexture(CanopyTexture(), 14f, 5f, 0.02f,
+                        new Color(0.30f, 0.42f, 0.30f));
+                ridge.GetComponent<MeshRenderer>().shadowCastingMode =
+                    UnityEngine.Rendering.ShadowCastingMode.Off;
+                Object.Destroy(ridge.GetComponent<Collider>());
+            }
+            MeshBatch horizon = GetBatch(
+                Flat(new Color(0.38f, 0.44f, 0.52f)), "Horizon", false);
+            for (int i = 0; i < 6; i++)
+            {
+                float px = -260f + i * 130f;
+                float pz = i % 2 == 0 ? 330f : -250f;
+                horizon.AddBeam(new Vector3(px - 7f, -2f, pz),
+                    new Vector3(px, 42f, pz), 0.9f);
+                horizon.AddBeam(new Vector3(px + 7f, -2f, pz),
+                    new Vector3(px, 42f, pz), 0.9f);
+                horizon.AddBox(new Vector3(px, 36f, pz),
+                    new Vector3(26f, 1.2f, 1.2f), 0f);
+                horizon.AddBox(new Vector3(px, 30f, pz),
+                    new Vector3(20f, 1.0f, 1.0f), 0f);
+                horizon.AddBox(new Vector3(px + 55f, 6f, pz + 18f),
+                    new Vector3(46f, 16f, 24f), i * 17f);
             }
         }
 
@@ -971,6 +1147,47 @@ namespace F1ManagerPrototype
             Box(t, "Roof Truss", new Vector3(0f, 13.1f, 9.0f),
                 new Vector3(width + 6f, 0.35f, 0.35f), 0f,
                 Flat(new Color(0.30f, 0.32f, 0.37f)));
+            // Roof purlins under the soffit, gutter trim on the low
+            // edge and a warm light strip under the fascia.
+            for (int p = 0; p < 5; p++)
+            {
+                GameObject purlin = Box(t, "Roof Purlin",
+                    new Vector3(0f, 14.62f - p * 0.62f, 7.6f - p * 4.4f),
+                    new Vector3(width + 7f, 0.22f, 0.30f), 0f,
+                    Flat(new Color(0.36f, 0.38f, 0.44f)), false);
+                purlin.transform.localRotation = Quaternion.Euler(7f, 0f, 0f);
+            }
+            Box(t, "Roof Gutter", new Vector3(0f, 13.05f, 10.15f),
+                new Vector3(width + 9f, 0.35f, 0.55f), 0f,
+                FlatGloss(new Color(0.55f, 0.58f, 0.64f), 0.6f, 0.4f),
+                false);
+            Box(t, "Fascia Light Strip", new Vector3(0f, 12.48f, 9.55f),
+                new Vector3(width + 8f, 0.16f, 0.16f), 0f,
+                EmissionMat(new Color(1f, 0.90f, 0.72f),
+                    new Color(0.50f, 0.40f, 0.24f)), false);
+            // Sponsor hoarding along the plinth front, behind the
+            // fence line, in alternating fictional colours.
+            Color[] hoardColors =
+            {
+                new Color(0.84f, 0.06f, 0.09f), new Color(0.96f, 0.96f, 0.94f),
+                new Color(0.07f, 0.12f, 0.34f), new Color(0.05f, 0.55f, 0.38f)
+            };
+            int hoards = Mathf.Max(3, Mathf.RoundToInt(width / 26f));
+            for (int i = 0; i < hoards; i++)
+            {
+                float x = -width / 2f + (i + 0.5f) * width / hoards;
+                Box(t, "Stand Hoarding", new Vector3(x, 0.62f, 12.05f),
+                    new Vector3(width / hoards - 0.7f, 1.15f, 0.22f), 0f,
+                    MaterialWithTexture(BillboardTexture(
+                        hoardColors[i % hoardColors.Length]), 1f, 1f, 0.45f),
+                    false);
+            }
+            // Back-wall window strip so the stand is not a blank slab
+            // from behind.
+            Box(t, "Stand Back Windows", new Vector3(0f, 11.5f, -8.68f),
+                new Vector3(width * 0.92f, 1.8f, 0.18f), 0f,
+                FlatGloss(new Color(0.28f, 0.42f, 0.58f), 0.85f, 0.1f),
+                false);
 
             // Hanging sponsor banners between the front columns,
             // seated against the column line.
@@ -1043,8 +1260,11 @@ namespace F1ManagerPrototype
                     new Vector3(0.10f, 5.4f, 0.10f), 0f, Flat(Color.gray));
                 Box(t, "Flag", new Vector3(x + 1.6f, 19.6f, -6f),
                     new Vector3(3.2f, 1.9f, 0.06f), 0f,
-                    Flat(flagColors[i % flagColors.Length]), false);
+                    MaterialWithTexture(BillboardTexture(
+                        flagColors[i % flagColors.Length]), 1f, 1f, 0.2f),
+                    false);
             }
+            MergeStaticChildren(t, "Grandstand");
         }
 
         private static readonly Dictionary<float, Material> CrowdMats =
@@ -1056,7 +1276,7 @@ namespace F1ManagerPrototype
             if (CrowdMats.TryGetValue(width, out mat)) return mat;
             mat = NewStandardMaterial("StandardEmission");
             mat.mainTexture = CrowdTexture();
-            mat.mainTextureScale = new Vector2(width / 20f, 1.15f);
+            mat.mainTextureScale = new Vector2(width / 16f, 1.35f);
             mat.SetFloat("_Glossiness", 0.05f);
             mat.SetFloat("_Metallic", 0f);
             mat.EnableKeyword("_EMISSION");
@@ -1064,6 +1284,219 @@ namespace F1ManagerPrototype
             mat.SetColor("_EmissionColor", new Color(0.34f, 0.34f, 0.34f));
             CrowdMats[width] = mat;
             return mat;
+        }
+
+        // Merge every direct child mesh of a static root into one
+        // batch per (material, shadow) pair, in root-local space.
+        // Grandstands / pit building / billboards / Ferris wheel are
+        // built from dozens of Box() primitives; merging cuts each
+        // from ~50-110 draw calls to ~10-15. Children without a mesh
+        // (cabin roots, rail-post batches are world-space) are left
+        // untouched.
+        private static void MergeStaticChildren(Transform root, string name)
+        {
+            Dictionary<string, MeshBatch> local =
+                new Dictionary<string, MeshBatch>();
+            Dictionary<string, Material> mats =
+                new Dictionary<string, Material>();
+            Dictionary<string, bool> shadows =
+                new Dictionary<string, bool>();
+            List<GameObject> merged = new List<GameObject>();
+            Matrix4x4 worldToRoot = root.worldToLocalMatrix;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform child = root.GetChild(i);
+                MeshFilter filter = child.GetComponent<MeshFilter>();
+                MeshRenderer renderer = child.GetComponent<MeshRenderer>();
+                if (filter == null || renderer == null ||
+                    filter.sharedMesh == null ||
+                    renderer.sharedMaterial == null) continue;
+                bool cast = renderer.shadowCastingMode ==
+                    UnityEngine.Rendering.ShadowCastingMode.On;
+                string key = renderer.sharedMaterial.GetInstanceID() +
+                             (cast ? "|s" : "|n");
+                MeshBatch batch;
+                if (!local.TryGetValue(key, out batch))
+                {
+                    batch = new MeshBatch();
+                    local[key] = batch;
+                    mats[key] = renderer.sharedMaterial;
+                    shadows[key] = cast;
+                }
+                batch.AddMesh(filter.sharedMesh,
+                    worldToRoot * child.localToWorldMatrix);
+                merged.Add(child.gameObject);
+            }
+            // Immediate: deferred Destroy would double-draw identical
+            // surfaces for one frame at load.
+            foreach (GameObject go in merged) Object.DestroyImmediate(go);
+            foreach (KeyValuePair<string, MeshBatch> pair in local)
+                pair.Value.Build(root, name, mats[pair.Key],
+                    shadows[pair.Key]);
+        }
+
+        // Simple standing figure (legs / torso / head / cap), batched
+        // by colour. Used for marshals and pit crew; at chase-camera
+        // distance the silhouette and team colour are what read.
+        private static void Figure(Vector3 pos, float yaw, Color suit,
+            Color trousers)
+        {
+            MeshBatch suitBatch = GetBatch(Flat(suit), "Figures", true);
+            MeshBatch legBatch = GetBatch(Flat(trousers), "Figure Legs",
+                true);
+            MeshBatch skinBatch = GetBatch(
+                Flat(new Color(0.88f, 0.68f, 0.54f)), "Figure Heads", true);
+            float rad = yaw * Mathf.Deg2Rad;
+            Vector3 fwd = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+            Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+            for (int leg = -1; leg <= 1; leg += 2)
+                legBatch.AddBox(pos + right * (0.11f * leg) +
+                    Vector3.up * 0.42f, new Vector3(0.17f, 0.84f, 0.20f),
+                    yaw);
+            suitBatch.AddBox(pos + Vector3.up * 1.14f,
+                new Vector3(0.46f, 0.62f, 0.26f), yaw);
+            for (int arm = -1; arm <= 1; arm += 2)
+                suitBatch.AddBox(pos + right * (0.31f * arm) +
+                    Vector3.up * 1.08f, new Vector3(0.13f, 0.58f, 0.16f),
+                    yaw);
+            skinBatch.AddBox(pos + Vector3.up * 1.62f,
+                new Vector3(0.24f, 0.28f, 0.24f), yaw);
+            suitBatch.AddBox(pos + Vector3.up * 1.79f,
+                new Vector3(0.28f, 0.09f, 0.28f), yaw);
+        }
+
+        // ---- Roadside detail: service road, shrubs, pit crew ----
+
+        private static void BuildRoadsideDetail(Transform parent,
+            TrackData data)
+        {
+            // Perimeter service road behind the fence on both sides:
+            // a depth layer between fence and grass/trees. Top at
+            // -0.12 (6 cm above grass, below every plinth), inner
+            // offset clamped by the ribbon radius logic on tight
+            // corners so it narrows instead of folding.
+            Material roadMat = MaterialWithTexture(AsphaltTexture(),
+                1f, 1f, 0.22f, new Color(1.7f, 1.7f, 1.65f));
+            RibbonProfile(parent, data.Centerline, "Service Road R",
+                new[] { 16.4f, 16.8f, 19.7f, 20.1f },
+                new[] { GrassY, -0.12f, -0.12f, GrassY },
+                new[] { 0f, 0.10f, 0.90f, 1f }, roadMat, 0.05f);
+            RibbonProfile(parent, data.Centerline, "Service Road L",
+                new[] { -20.1f, -19.7f, -16.8f, -16.4f },
+                new[] { GrassY, -0.12f, -0.12f, GrassY },
+                new[] { 1f, 0.90f, 0.10f, 0f }, roadMat, 0.05f);
+
+            // Hedge shrubs just outside the fence (16.3 m band,
+            // between fence 14.6 and marshal posts 17.2), skipping
+            // furniture zones and registered obstacles. Batched into
+            // the tree canopy materials.
+            EnsureTreeAssets();
+            Random.InitState(20261215);
+            for (float d = 6f; d < data.Length; d += 16f)
+            {
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                {
+                    if (Random.value < 0.30f) continue;
+                    Vector3 pos, tangent;
+                    data.Sample(d + Random.Range(-4f, 4f), out pos,
+                        out tangent);
+                    Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
+                    Vector3 sp = pos + side * (16.3f * sgn);
+                    if (InFurnitureZone(sp)) continue;
+                    if (!ClearOfCenterline(data, sp, 15f)) continue;
+                    bool blocked = false;
+                    for (int i = 0; i < obstaclePos.Count; i++)
+                    {
+                        float dx = obstaclePos[i].x - sp.x;
+                        float dz = obstaclePos[i].z - sp.z;
+                        if (dx * dx + dz * dz < 16f) { blocked = true; break; }
+                    }
+                    if (blocked) continue;
+                    float seed = sp.x * 2.3f + sp.z * 4.1f;
+                    for (int b = 0; b < 2; b++)
+                    {
+                        float h1 = Hash01(seed + b * 7.9f);
+                        Material green = treeGreens[
+                            Mathf.FloorToInt(h1 * treeGreens.Length) %
+                            treeGreens.Length];
+                        GetBatch(green, "Shrubs", true).AddMesh(
+                            canopyMeshes[b % canopyMeshes.Length],
+                            Matrix4x4.TRS(
+                                sp + tangent * (b == 0 ? -0.9f : 0.9f) +
+                                Vector3.up * (0.75f + h1 * 0.35f),
+                                Quaternion.Euler(0f, h1 * 360f, 0f),
+                                new Vector3(2.6f + h1 * 1.2f, 1.7f,
+                                    2.3f + h1)));
+                    }
+                }
+            }
+
+            // Pit crew, tyre stacks, cabinets and overhead booms per
+            // garage bay, plus balcony spectators. All batched.
+            Color[] crewColors =
+            {
+                new Color(0.82f, 0.08f, 0.10f), new Color(0.10f, 0.16f, 0.42f),
+                new Color(0.05f, 0.45f, 0.42f), new Color(0.92f, 0.55f, 0.08f)
+            };
+            MeshBatch boom = GetBatch(
+                FlatGloss(new Color(0.35f, 0.37f, 0.42f), 0.4f, 0.4f),
+                "Pit Booms", true);
+            MeshBatch cabinet = GetBatch(
+                Flat(new Color(0.14f, 0.15f, 0.20f)), "Pit Cabinets", true);
+            MeshBatch stack = GetBatch(
+                MaterialWithTexture(TyreTexture(), 1f, 1f, 0.3f,
+                    new Color(0.16f, 0.16f, 0.18f)), "Pit Tyres", true);
+            for (int i = 0; i < 11; i++)
+            {
+                float gx = -32f + i * 11.4f;
+                Color suit = crewColors[i % crewColors.Length];
+                for (int f = 0; f < 4; f++)
+                    Figure(new Vector3(gx - 3.4f + f * 2.3f, 0.02f,
+                        14.6f + (f % 2) * 1.3f), 180f, suit,
+                        new Color(0.12f, 0.12f, 0.16f));
+                for (int t = 0; t < 3; t++)
+                    stack.AddMesh(TyreMesh(), Matrix4x4.TRS(
+                        new Vector3(gx + 4.6f, 0.32f + t * 0.58f, 19.8f),
+                        Quaternion.identity,
+                        new Vector3(0.95f, 0.58f, 0.95f)));
+                cabinet.AddBox(new Vector3(gx - 4.8f, 0.75f, 20.2f),
+                    new Vector3(1.6f, 1.5f, 0.8f), 0f);
+                boom.AddBox(new Vector3(gx, 2.3f, 20.6f),
+                    new Vector3(0.28f, 4.6f, 0.28f), 0f);
+                boom.AddBeam(new Vector3(gx, 4.55f, 20.6f),
+                    new Vector3(gx, 4.55f, 13.8f), 0.20f);
+                boom.AddBox(new Vector3(gx, 4.1f, 13.8f),
+                    new Vector3(0.7f, 0.7f, 0.35f), 0f);
+            }
+            for (int i = 0; i < 26; i++)
+            {
+                float gx = -34f + i * 4.7f;
+                Figure(new Vector3(gx, 9.45f, 20.9f), 180f,
+                    crewColors[i % crewColors.Length],
+                    new Color(0.20f, 0.20f, 0.26f));
+            }
+
+            // Apex cones just outside the kerb at the main corners
+            // and a cone line at pit entry / exit (batched).
+            float[] apexDist = { 258f, 300f, 402f, 462f, 522f, 716f };
+            for (int i = 0; i < apexDist.Length; i++)
+            {
+                Vector3 pos, tangent;
+                data.Sample(apexDist[i], out pos, out tangent);
+                Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
+                Cone(parent, pos + side * 9.3f + Vector3.up * -0.06f, 1.15f);
+                Cone(parent, pos - side * 9.3f + Vector3.up * -0.06f, 1.15f);
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 pos, tangent;
+                data.Sample(-46f + i * 6f, out pos, out tangent);
+                Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
+                Cone(parent, pos - side * 10.4f + Vector3.up * 0.02f, 1f);
+                data.Sample(126f + i * 6f, out pos, out tangent);
+                side = new Vector3(tangent.z, 0f, -tangent.x);
+                Cone(parent, pos - side * 10.4f + Vector3.up * 0.02f, 1f);
+            }
         }
 
         // ---- Catch fencing: 8.5 m segments, follows the whole lap ----
@@ -1083,9 +1516,12 @@ namespace F1ManagerPrototype
                     float start = data.Length * chunk / chunks;
                     float end = data.Length * (chunk + 1) / chunks;
                     int steps = Mathf.CeilToInt((end - start) / 8.5f);
-                    Vector3[] verts = new Vector3[(steps + 1) * 2];
-                    Vector2[] uvs = new Vector2[(steps + 1) * 2];
-                    int[] tris = new int[steps * 6];
+                    // Three rows: buried base, vertical top at 4.6 m,
+                    // then the debris-fence overhang angled in over
+                    // the track to 5.45 m (real catch fencing shape).
+                    Vector3[] verts = new Vector3[(steps + 1) * 3];
+                    Vector2[] uvs = new Vector2[(steps + 1) * 3];
+                    int[] tris = new int[steps * 12];
                     Vector3 prevPoint = Vector3.zero;
                     for (int i = 0; i <= steps; i++)
                     {
@@ -1094,25 +1530,35 @@ namespace F1ManagerPrototype
                         data.Sample(d, out pos, out tangent);
                         Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
                         Vector3 p = pos + side * (14.6f * sgn);
-                        verts[i * 2] = p + Vector3.up * -0.25f;
-                        verts[i * 2 + 1] = p + Vector3.up * 5.25f;
-                        uvs[i * 2] = new Vector2(d * 0.55f, 0f);
-                        uvs[i * 2 + 1] = new Vector2(d * 0.55f, 2.3f);
+                        verts[i * 3] = p + Vector3.up * -0.25f;
+                        verts[i * 3 + 1] = p + Vector3.up * 4.6f;
+                        verts[i * 3 + 2] = p - side * (0.95f * sgn) +
+                                           Vector3.up * 5.45f;
+                        uvs[i * 3] = new Vector2(d * 0.55f, 0f);
+                        uvs[i * 3 + 1] = new Vector2(d * 0.55f, 2.05f);
+                        uvs[i * 3 + 2] = new Vector2(d * 0.55f, 2.55f);
                         if (i > 0)
                         {
-                            int a = (i - 1) * 2;
-                            int o = (i - 1) * 6;
-                            tris[o] = a; tris[o + 1] = a + 2; tris[o + 2] = a + 1;
-                            tris[o + 3] = a + 1; tris[o + 4] = a + 2;
-                            tris[o + 5] = a + 3;
+                            int a = (i - 1) * 3;
+                            int o = (i - 1) * 12;
+                            tris[o] = a; tris[o + 1] = a + 3; tris[o + 2] = a + 1;
+                            tris[o + 3] = a + 1; tris[o + 4] = a + 3;
+                            tris[o + 5] = a + 4;
+                            tris[o + 6] = a + 1; tris[o + 7] = a + 4;
+                            tris[o + 8] = a + 2;
+                            tris[o + 9] = a + 2; tris[o + 10] = a + 4;
+                            tris[o + 11] = a + 5;
                             // Rails between stations (batched boxes
                             // meeting exactly at the posts).
                             Vector3 mid = (prevPoint + p) * 0.5f;
                             float chord = Vector3.Distance(prevPoint, p);
                             float yaw = Mathf.Atan2(p.x - prevPoint.x,
                                 p.z - prevPoint.z) * Mathf.Rad2Deg;
-                            posts.AddBox(mid + Vector3.up * 5.32f,
+                            Vector3 midTop = mid - side * (0.95f * sgn);
+                            posts.AddBox(midTop + Vector3.up * 5.5f,
                                 new Vector3(0.16f, 0.16f, chord), yaw);
+                            posts.AddBox(mid + Vector3.up * 4.62f,
+                                new Vector3(0.12f, 0.12f, chord), yaw);
                             posts.AddBox(mid + Vector3.up * 2.6f,
                                 new Vector3(0.08f, 0.08f, chord), yaw);
                             posts.AddBox(mid + Vector3.up * 0.15f,
@@ -1120,8 +1566,12 @@ namespace F1ManagerPrototype
                         }
                         float postYaw = Mathf.Atan2(tangent.x, tangent.z) *
                                         Mathf.Rad2Deg;
-                        posts.AddBox(p + Vector3.up * 2.45f,
-                            new Vector3(0.22f, 5.7f, 0.22f), postYaw);
+                        posts.AddBox(p + Vector3.up * 2.2f,
+                            new Vector3(0.22f, 5.1f, 0.22f), postYaw);
+                        // Angled post extension carrying the overhang.
+                        posts.AddBeam(p + Vector3.up * 4.55f,
+                            p - side * (0.95f * sgn) + Vector3.up * 5.5f,
+                            0.16f);
                         prevPoint = p;
                     }
                     GameObject go = new GameObject("Catch Fence");
@@ -1202,6 +1652,7 @@ namespace F1ManagerPrototype
                     new Vector3(0.3f, 4.6f, 0.3f), 0f, Flat(Color.gray));
             Box(t, "Board Cross Bar", new Vector3(0f, 3.6f, -0.55f),
                 new Vector3(12.3f, 0.25f, 0.25f), 0f, Flat(Color.gray));
+            MergeStaticChildren(t, "Billboard");
         }
 
         private static void TyreWallRun(TrackData data, float startDist,
@@ -1213,6 +1664,9 @@ namespace F1ManagerPrototype
             MeshBatch white = GetBatch(
                 MaterialWithTexture(TyreTexture(), 1f, 1f, 0.35f,
                     new Color(0.92f, 0.92f, 0.90f)), "Tyre Wall W", false);
+            MeshBatch belt = GetBatch(
+                Flat(new Color(0.10f, 0.10f, 0.12f)), "Tyre Belt", false);
+            float sgn = offset >= 0f ? 1f : -1f;
             int index = 0;
             for (float d = startDist; d < endDist; d += 6.8f, index++)
             {
@@ -1220,9 +1674,13 @@ namespace F1ManagerPrototype
                 data.Sample(d, out pos, out tangent);
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
                 float yaw = Mathf.Atan2(tangent.x, tangent.z) * Mathf.Rad2Deg;
+                // Conveyor belt strapped over the top of the wall.
+                belt.AddBox(pos + side * (offset + sgn * 0.48f) +
+                    Vector3.up * 1.72f, new Vector3(1.95f, 0.12f, 6.7f),
+                    yaw);
                 for (int row = 0; row < 2; row++)
                 {
-                    Vector3 c = pos + side * (offset + row * 0.95f);
+                    Vector3 c = pos + side * (offset + sgn * row * 0.95f);
                     MeshBatch batch = (index + row) % 2 == 0 ? red : white;
                     for (int level = 0; level < 3; level++)
                     {
@@ -1295,9 +1753,9 @@ namespace F1ManagerPrototype
             // texture - no bright lime/cartoon tones.
             Color[] greens =
             {
-                new Color(0.20f, 0.38f, 0.21f), new Color(0.25f, 0.44f, 0.22f),
-                new Color(0.30f, 0.48f, 0.26f), new Color(0.17f, 0.34f, 0.22f),
-                new Color(0.33f, 0.51f, 0.29f)
+                new Color(0.16f, 0.32f, 0.17f), new Color(0.20f, 0.38f, 0.18f),
+                new Color(0.24f, 0.41f, 0.20f), new Color(0.13f, 0.28f, 0.17f),
+                new Color(0.27f, 0.44f, 0.22f)
             };
             treeGreens = new Material[greens.Length];
             for (int i = 0; i < greens.Length; i++)
@@ -1313,8 +1771,8 @@ namespace F1ManagerPrototype
         // smooth lollipop.
         private static Mesh BlobMesh(float seed)
         {
-            const int lon = 10;
-            const int lat = 7;
+            const int lon = 11;
+            const int lat = 8;
             Vector3[] verts = new Vector3[(lat + 1) * (lon + 1)];
             Vector2[] uvs = new Vector2[verts.Length];
             for (int j = 0; j <= lat; j++)
@@ -1366,6 +1824,13 @@ namespace F1ManagerPrototype
                 if (dx * dx + dz * dz < r * r) return;
             }
             EnsureTreeAssets();
+            // Soft dark ground disc under the crown: grounds the tree
+            // on the grass even where the shadow map is coarse.
+            GetBatch(Flat(new Color(0.10f, 0.16f, 0.08f)),
+                "Tree Shade", false).AddMesh(ShadeDiscMesh(),
+                Matrix4x4.TRS(pos + Vector3.up * (GrassY + 0.035f),
+                    Quaternion.Euler(0f, Hash01(pos.x + pos.z) * 360f, 0f),
+                    new Vector3(7.5f * scale, 1f, 6.2f * scale)));
             MeshBatch trunks = GetBatch(trunkMaterial, "Tree Trunks", true);
             float seed = pos.x * 3.17f + pos.z * 5.71f;
             float trunkH = (3.1f + Hash01(seed + 1f) * 1.7f) * scale;
@@ -1497,6 +1962,26 @@ namespace F1ManagerPrototype
                 }
             }
 
+            // Box with arbitrary orientation (roof purlins, truss
+            // diagonals, fence overhang posts) via the shared unit
+            // cube with per-face UVs.
+            public void AddBoxMatrix(Vector3 centre, Vector3 size,
+                Quaternion rotation)
+            {
+                AddMesh(UnitCubeMesh(), Matrix4x4.TRS(centre, rotation,
+                    size));
+            }
+
+            public void AddBeam(Vector3 from, Vector3 to, float thickness)
+            {
+                Vector3 dir = to - from;
+                float len = dir.magnitude;
+                if (len < 0.001f) return;
+                AddBoxMatrix((from + to) * 0.5f,
+                    new Vector3(thickness, len, thickness),
+                    Quaternion.FromToRotation(Vector3.up, dir / len));
+            }
+
             public void AddMesh(Mesh mesh, Matrix4x4 matrix)
             {
                 int baseIndex = verts.Count;
@@ -1616,6 +2101,93 @@ namespace F1ManagerPrototype
 
         private static Mesh tyreMesh;
         private static Mesh trunkMesh;
+        private static Mesh unitCubeMesh;
+        private static Mesh shadeDiscMesh;
+
+        // Unit cube centred on the origin, per-face UVs/normals.
+        private static Mesh UnitCubeMesh()
+        {
+            if (unitCubeMesh != null) return unitCubeMesh;
+            int[][] faces =
+            {
+                new[] { -1,-1, 1,  1,-1, 1,  1, 1, 1, -1, 1, 1 },
+                new[] {  1,-1,-1, -1,-1,-1, -1, 1,-1,  1, 1,-1 },
+                new[] {  1,-1, 1,  1,-1,-1,  1, 1,-1,  1, 1, 1 },
+                new[] { -1,-1,-1, -1,-1, 1, -1, 1, 1, -1, 1,-1 },
+                new[] { -1, 1, 1,  1, 1, 1,  1, 1,-1, -1, 1,-1 },
+                new[] { -1,-1,-1,  1,-1,-1,  1,-1, 1, -1,-1, 1 }
+            };
+            Vector3[] faceNormals =
+            {
+                Vector3.forward, Vector3.back, Vector3.right,
+                Vector3.left, Vector3.up, Vector3.down
+            };
+            Vector3[] verts = new Vector3[24];
+            Vector3[] normals = new Vector3[24];
+            Vector2[] uvs = new Vector2[24];
+            int[] tris = new int[36];
+            for (int f = 0; f < 6; f++)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    float sx = faces[f][c * 3];
+                    float sy = faces[f][c * 3 + 1];
+                    float sz = faces[f][c * 3 + 2];
+                    int idx = f * 4 + c;
+                    verts[idx] = new Vector3(sx * 0.5f, sy * 0.5f,
+                        sz * 0.5f);
+                    normals[idx] = faceNormals[f];
+                    float u = f < 2 ? (sx + 1f) * 0.5f
+                            : f < 4 ? (sz + 1f) * 0.5f : (sx + 1f) * 0.5f;
+                    float v = f < 4 ? (sy + 1f) * 0.5f : (sz + 1f) * 0.5f;
+                    uvs[idx] = new Vector2(u, v);
+                }
+                int b = f * 4;
+                tris[f * 6] = b; tris[f * 6 + 1] = b + 1;
+                tris[f * 6 + 2] = b + 2; tris[f * 6 + 3] = b;
+                tris[f * 6 + 4] = b + 2; tris[f * 6 + 5] = b + 3;
+            }
+            unitCubeMesh = new Mesh { name = "Unit Cube" };
+            unitCubeMesh.vertices = verts;
+            unitCubeMesh.normals = normals;
+            unitCubeMesh.uv = uvs;
+            unitCubeMesh.triangles = tris;
+            unitCubeMesh.RecalculateBounds();
+            return unitCubeMesh;
+        }
+
+        // Flat ellipse disc (radius 0.5) for tree shade.
+        private static Mesh ShadeDiscMesh()
+        {
+            if (shadeDiscMesh != null) return shadeDiscMesh;
+            const int seg = 14;
+            Vector3[] verts = new Vector3[seg + 2];
+            Vector2[] uvs = new Vector2[seg + 2];
+            int[] tris = new int[seg * 3];
+            verts[0] = Vector3.zero;
+            uvs[0] = new Vector2(0.5f, 0.5f);
+            for (int i = 0; i <= seg; i++)
+            {
+                float a = i / (float)seg * Mathf.PI * 2f;
+                verts[i + 1] = new Vector3(Mathf.Cos(a) * 0.5f, 0f,
+                    Mathf.Sin(a) * 0.5f);
+                uvs[i + 1] = new Vector2(0.5f + Mathf.Cos(a) * 0.5f,
+                    0.5f + Mathf.Sin(a) * 0.5f);
+                if (i < seg)
+                {
+                    tris[i * 3] = 0;
+                    tris[i * 3 + 1] = i + 2;
+                    tris[i * 3 + 2] = i + 1;
+                }
+            }
+            shadeDiscMesh = new Mesh { name = "Shade Disc" };
+            shadeDiscMesh.vertices = verts;
+            shadeDiscMesh.uv = uvs;
+            shadeDiscMesh.triangles = tris;
+            shadeDiscMesh.RecalculateNormals();
+            shadeDiscMesh.RecalculateBounds();
+            return shadeDiscMesh;
+        }
 
         private static Mesh TyreMesh()
         {
@@ -1791,6 +2363,8 @@ namespace F1ManagerPrototype
         // clear of the kerb.
         private static void BuildAdBoardLining(Transform parent, TrackData data)
         {
+            // Six fictional sponsor colourways so the lining does not
+            // repeat the same four boards all lap.
             Material[] mats =
             {
                 MaterialWithTexture(BillboardTexture(
@@ -1800,7 +2374,11 @@ namespace F1ManagerPrototype
                 MaterialWithTexture(BillboardTexture(
                     new Color(0.07f, 0.12f, 0.34f)), 1f, 1f, 0.5f),
                 MaterialWithTexture(BillboardTexture(
-                    new Color(0.06f, 0.06f, 0.08f)), 1f, 1f, 0.5f)
+                    new Color(0.06f, 0.06f, 0.08f)), 1f, 1f, 0.5f),
+                MaterialWithTexture(BillboardTexture(
+                    new Color(0.04f, 0.52f, 0.50f)), 1f, 1f, 0.5f),
+                MaterialWithTexture(BillboardTexture(
+                    new Color(0.94f, 0.48f, 0.06f)), 1f, 1f, 0.5f)
             };
             MeshBatch[] batches = new MeshBatch[mats.Length];
             for (int i = 0; i < mats.Length; i++)
@@ -1825,12 +2403,19 @@ namespace F1ManagerPrototype
                         continue;
                     Vector3 bp = pos + side * (10.6f * sgn);
                     // Base buried through the runoff, top rail strip
-                    // for a continuous sponsor line.
+                    // for a continuous sponsor line, support posts and
+                    // a dark skirt behind the board face.
                     batches[(i + (sgn > 0 ? 1 : 0)) % mats.Length].AddBox(
-                        bp + Vector3.up * 0.52f,
-                        new Vector3(0.35f, 1.64f, spacing - 0.9f), yaw);
-                    rail.AddBox(bp + Vector3.up * 1.39f,
+                        bp + Vector3.up * 0.62f,
+                        new Vector3(0.35f, 1.84f, spacing - 0.9f), yaw);
+                    rail.AddBox(bp + Vector3.up * 1.59f,
                         new Vector3(0.44f, 0.10f, spacing - 0.9f), yaw);
+                    rail.AddBox(bp + side * (0.30f * sgn) +
+                        Vector3.up * 0.10f,
+                        new Vector3(0.16f, 0.55f, spacing - 0.9f), yaw);
+                    rail.AddBox(bp + side * (0.34f * sgn) +
+                        Vector3.up * 0.55f,
+                        new Vector3(0.18f, 1.5f, 0.18f), yaw);
                 }
             }
         }
@@ -1874,6 +2459,11 @@ namespace F1ManagerPrototype
                 Beam(wheel.transform, p1 * 0.82f, p2 * 0.82f, 0.38f, steelDark);
                 // Diagonal brace from inner rim to the next spoke.
                 Beam(wheel.transform, p1 * 0.82f, p2, 0.18f, steelDark);
+                // Warm rim light at each spoke tip (merged below).
+                Box(wheel.transform, "Rim Light", p1,
+                    new Vector3(0.85f, 0.85f, 0.85f), 0f,
+                    EmissionMat(new Color(1f, 0.85f, 0.55f),
+                        new Color(0.60f, 0.42f, 0.18f)), false);
             }
             // Hub with cap discs.
             GameObject hub = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -1897,6 +2487,9 @@ namespace F1ManagerPrototype
                 Object.Destroy(cap.GetComponent<Collider>());
             }
 
+            // Merge rim/spokes/lights/hub into a few batches; the
+            // merged mesh is a child of the wheel so it still spins.
+            MergeStaticChildren(wheel.transform, "Ferris Wheel Rim");
             // Cabins (kept upright by the spinner).
             Color[] cabinColors =
             {
@@ -1956,6 +2549,14 @@ namespace F1ManagerPrototype
                 new Vector3(13f, 1.6f, 0.2f), 0f,
                 FlatGloss(new Color(0.30f, 0.46f, 0.62f), 0.9f, 0.1f), false);
 
+            // Station signage, then merge the static support/plaza
+            // boxes (cabin roots have no mesh and are untouched).
+            Box(root.transform, "Wheel Sign", new Vector3(0f, 5.2f, 13f),
+                new Vector3(18f, 2.4f, 0.4f), 0f,
+                MaterialWithTexture(
+                    BillboardTexture(new Color(0.82f, 0.06f, 0.09f)),
+                    2f, 1f, 0.4f), false);
+            MergeStaticChildren(root.transform, "Ferris Wheel Base");
             FerrisWheelSpinner spinner = root.AddComponent<FerrisWheelSpinner>();
             spinner.Wheel = wheel.transform;
             spinner.Cabins = cabinTransforms;
@@ -1988,7 +2589,7 @@ namespace F1ManagerPrototype
         {
             Material mat = NewStandardMaterial("StandardTransparent");
             mat.mainTexture = CloudTexture();
-            mat.color = new Color(1f, 1f, 1f, 0.92f);
+            mat.color = new Color(1f, 0.96f, 0.90f, 0.92f);
             mat.SetFloat("_Glossiness", 0f);
             mat.SetFloat("_Metallic", 0f);
             mat.SetFloat("_Cull", 0f);
@@ -2040,9 +2641,11 @@ namespace F1ManagerPrototype
             System.Func<int, int, Color> pixel)
         {
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGB24, true);
+            Color[] pixels = new Color[size * size];
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
-                tex.SetPixel(x, y, pixel(x, y));
+                pixels[y * size + x] = pixel(x, y);
+            tex.SetPixels(pixels);
             tex.wrapMode = TextureWrapMode.Repeat;
             tex.filterMode = FilterMode.Trilinear;
             tex.anisoLevel = 8;
@@ -2068,42 +2671,76 @@ namespace F1ManagerPrototype
         private static Texture2D AsphaltTexture()
         {
             if (asphaltTexture != null) return asphaltTexture;
-            const int s = 512;
+            const int s = 1024;
             float[,] noise = NoiseField(s, 7);
+            // u-dependent factors precomputed per column so the
+            // 1024x1024 generation stays fast on WebGL.
+            float[] bandCol = new float[s];
+            float[] trackCol = new float[s];
+            float[] marbleCol = new float[s];
+            float[] dustCol = new float[s];
+            for (int cx = 0; cx < s; cx++)
+            {
+                float cu = cx / (float)s;
+                bandCol[cx] = Mathf.Exp(-Mathf.Pow((cu - 0.5f) / 0.30f, 2f));
+                trackCol[cx] = Mathf.Exp(-Mathf.Pow((cu - 0.35f) / 0.085f, 2f)) +
+                               Mathf.Exp(-Mathf.Pow((cu - 0.65f) / 0.085f, 2f));
+                marbleCol[cx] = Mathf.Exp(-Mathf.Pow((cu - 0.15f) / 0.07f, 2f)) +
+                                Mathf.Exp(-Mathf.Pow((cu - 0.85f) / 0.07f, 2f));
+                dustCol[cx] = Mathf.Exp(-Mathf.Pow((cu - 0.06f) / 0.05f, 2f)) +
+                              Mathf.Exp(-Mathf.Pow((cu - 0.94f) / 0.05f, 2f));
+            }
             asphaltTexture = MakeTexture(s, (x, y) =>
             {
                 float u = x / (float)s;
-                float n = noise[x, y] * 0.6f +
-                          noise[(x / 4) * 4 % s, (y / 4) * 4 % s] * 0.4f;
-                float v = 0.135f + n * 0.11f;
-                if (noise[(x + 97) % s, (y + 53) % s] > 0.93f) v += 0.10f;
-                // Resurfacing patches (large cells, slight tone shift).
-                float patch = Hash01((x / 170) * 3.1f + (y / 170) * 7.7f);
-                v *= 0.94f + patch * 0.12f;
-                if (y % 256 < 2) v *= 0.8f;
-                if (noise[(x + 31) % s, (y + 7) % s] > 0.985f) v *= 0.55f;
-                // Rubbered racing line through the middle.
-                float band = Mathf.Exp(-Mathf.Pow((u - 0.5f) / 0.30f, 2f));
-                v *= 1f - band * 0.30f;
-                // Polished wheel tracks either side of centre.
-                float tracks = Mathf.Exp(-Mathf.Pow((u - 0.36f) / 0.09f, 2f)) +
-                               Mathf.Exp(-Mathf.Pow((u - 0.64f) / 0.09f, 2f));
-                v *= 1f - tracks * 0.14f;
-                // Loose marbles off the racing line.
-                float marbles = Mathf.Exp(-Mathf.Pow((u - 0.16f) / 0.07f, 2f)) +
-                                Mathf.Exp(-Mathf.Pow((u - 0.84f) / 0.07f, 2f));
-                if (noise[(x + 13) % s, (y + 71) % s] > 0.90f)
-                    v += marbles * 0.08f;
-                Color c = new Color(v, v, v + 0.018f);
-                // Painted white edge lines with wear.
+                // Multi-octave aggregate: coarse cells, stone cells
+                // and per-pixel grit, plus bright exposed stones.
+                float coarse = noise[(x / 16) * 16 % s, (y / 16) * 16 % s];
+                float stone = noise[(x / 4) * 4 % s, (y / 4) * 4 % s];
+                float grit = noise[x, y];
+                float v = 0.115f + coarse * 0.045f + stone * 0.055f +
+                          grit * 0.035f;
+                if (stone > 0.90f) v += 0.10f;          // pale aggregate
+                if (grit > 0.965f) v += 0.13f;          // quartz sparkle
+                if (grit < 0.035f) v *= 0.62f;          // tar pits
+                // Resurfacing patches: large rectangles, tone shift
+                // and a dark sealed seam on their edges.
+                int px = x / 342, py = y / 256;
+                float patch = Hash01(px * 3.1f + py * 7.7f);
+                v *= 0.92f + patch * 0.16f;
+                if (x % 342 < 3 || y % 256 < 3) v *= 0.72f;
+                // Tar-snake crack repairs wandering along the tile.
+                float crackX = 0.22f + 0.05f * Mathf.Sin(y * 0.011f);
+                float crackX2 = 0.78f + 0.04f * Mathf.Sin(y * 0.017f + 2f);
+                if (Mathf.Abs(u - crackX) < 0.0035f ||
+                    Mathf.Abs(u - crackX2) < 0.0035f) v *= 0.55f;
+                // Rubbered racing line, polished wheel tracks with
+                // longitudinal tyre streaking (noise stretched in v).
+                float streak = noise[(x / 3) * 3 % s, (y / 48) * 48 % s];
+                v *= 1f - bandCol[x] * (0.24f + streak * 0.14f);
+                float tracks = trackCol[x];
+                v *= 1f - tracks * (0.10f + streak * 0.12f);
+                // Dark lock-up / wheelspin smears at intervals.
+                float smear = Mathf.Exp(-Mathf.Pow(
+                    ((y % 341) - 120f) / 55f, 2f));
+                v *= 1f - tracks * smear * 0.20f;
+                // Loose marbles off line, pale dust near the edges.
+                if (noise[(x + 13) % s, (y + 71) % s] > 0.88f)
+                    v += marbleCol[x] * 0.09f;
+                v += dustCol[x] * 0.035f;
+                // Warm-neutral grey (golden-hour friendly).
+                Color c = new Color(v * 1.03f, v, v * 0.96f);
+                // Painted white edge lines: worn, chipped, with a
+                // shadow groove inside the paint.
                 if (u < 0.030f || u > 0.970f)
                 {
-                    float wear = 0.82f + noise[x, y] * 0.18f;
-                    c = new Color(0.94f * wear, 0.94f * wear, 0.93f * wear);
+                    float wear = 0.78f + grit * 0.22f;
+                    if (stone > 0.93f) wear *= 0.55f;   // paint chips
+                    c = new Color(0.95f * wear, 0.95f * wear, 0.93f * wear);
                 }
-                else if (u < 0.040f || u > 0.960f)
+                else if (u < 0.041f || u > 0.959f)
                 {
-                    c *= 0.72f; // shadow line inside the paint
+                    c *= 0.70f;
                 }
                 return c;
             });
@@ -2119,14 +2756,23 @@ namespace F1ManagerPrototype
             float[,] noise = NoiseField(s, 11);
             grassTexture = MakeTexture(s, (x, y) =>
             {
-                // Mowing stripes plus noise and dry patches.
-                float stripe = (x / 128) % 2 == 0 ? 0.045f : 0f;
-                float v = noise[x, y] * 0.09f + stripe;
-                float dry = Hash01((x / 128) * 5.3f + (y / 128) * 9.1f);
-                Color c = new Color(0.23f + v * 0.7f, 0.36f + v,
-                    0.14f + v * 0.5f);
-                if (dry > 0.78f)
-                    c = Color.Lerp(c, new Color(0.42f, 0.40f, 0.20f), 0.35f);
+                // Soft-edged mowing stripes, multi-scale clumping,
+                // blade speckle and worn dry patches (no hard cells).
+                float stripePos = (x % 256) / 256f;
+                float stripe = Mathf.SmoothStep(0f, 1f,
+                    Mathf.Abs(stripePos - 0.5f) * 2f) * 0.05f;
+                float clump = noise[(x / 32) * 32 % s, (y / 32) * 32 % s];
+                float tuft = noise[(x / 6) * 6 % s, (y / 6) * 6 % s];
+                float blade = noise[x, y];
+                float v = clump * 0.07f + tuft * 0.05f + blade * 0.035f +
+                          stripe;
+                Color c = new Color(0.17f + v * 0.75f, 0.31f + v,
+                    0.11f + v * 0.5f);
+                float dry = clump * 0.6f + tuft * 0.4f;
+                if (dry > 0.72f)
+                    c = Color.Lerp(c, new Color(0.40f, 0.38f, 0.18f),
+                        (dry - 0.72f) * 1.6f);
+                if (blade > 0.96f) c *= 1.18f;   // sunlit blade tips
                 return c;
             });
             return grassTexture;
@@ -2138,17 +2784,36 @@ namespace F1ManagerPrototype
         private static Texture2D RunoffTexture()
         {
             if (runoffTexture != null) return runoffTexture;
-            runoffTexture = MakeTexture(256, (x, y) =>
+            const int s = 512;
+            float[,] noise = NoiseField(s, 31);
+            runoffTexture = MakeTexture(s, (x, y) =>
             {
-                if (x < 10) return new Color(0.93f, 0.93f, 0.92f);
-                bool blue = ((x / 64) + (y / 64)) % 2 == 0;
-                float v = ((x * 3 + y * 7) % 13) / 13f * 0.05f;
-                float wear = ((x * 5 + y * 11) % 23) / 23f * 0.06f;
-                return blue
-                    ? new Color(0.13f + v - wear, 0.42f + v - wear,
-                        0.62f + v - wear)
-                    : new Color(0.78f + v - wear, 0.80f + v - wear,
-                        0.82f + v - wear);
+                float u = x / (float)s;
+                // White inner border line with wear.
+                if (x < 16)
+                {
+                    float wear = 0.82f + noise[x, y] * 0.18f;
+                    return new Color(0.94f * wear, 0.94f * wear,
+                        0.92f * wear);
+                }
+                // Drainage slots just outside the border.
+                if (x > 26 && x < 44 && y % 64 < 34)
+                    return new Color(0.10f, 0.11f, 0.13f);
+                bool blue = ((x / 128) + (y / 128)) % 2 == 0;
+                float grit = noise[x, y] * 0.05f +
+                             noise[(x / 5) * 5 % s, (y / 5) * 5 % s] * 0.04f;
+                // Desaturated painted concrete, sun-faded.
+                Color c = blue
+                    ? new Color(0.16f + grit, 0.40f + grit, 0.58f + grit)
+                    : new Color(0.74f + grit, 0.76f + grit, 0.78f + grit);
+                // Expansion joints.
+                if (x % 128 < 3 || y % 128 < 3) c *= 0.68f;
+                // Tyre scuff arcs sweeping across the paint.
+                float scuff = noise[(x / 4) * 4 % s, (y / 64) * 64 % s];
+                float arc = Mathf.Exp(-Mathf.Pow((u - 0.45f) / 0.20f, 2f));
+                c *= 1f - arc * scuff * 0.38f;
+                if (noise[(x + 51) % s, (y + 19) % s] > 0.97f) c *= 0.6f;
+                return c;
             });
             return runoffTexture;
         }
@@ -2158,18 +2823,26 @@ namespace F1ManagerPrototype
         private static Texture2D KerbTexture()
         {
             if (kerbTexture != null) return kerbTexture;
-            kerbTexture = MakeTexture(256, (x, y) =>
+            const int s = 256;
+            float[,] noise = NoiseField(s, 37);
+            kerbTexture = MakeTexture(s, (x, y) =>
             {
                 // Red/white blocks along the kerb (v axis), grooved
-                // joints, white inner stripe, scuffed wear.
+                // joints, white inner stripe, chipped paint and black
+                // tyre scuffs where cars clip the apex.
                 if (x < 18) return new Color(0.92f, 0.92f, 0.91f);
-                if (y % 64 < 3) return new Color(0.16f, 0.16f, 0.17f);
+                if (y % 64 < 3) return new Color(0.15f, 0.15f, 0.16f);
+                if (x % 42 < 2) return new Color(0.20f, 0.20f, 0.21f);
                 bool red = (y / 64) % 2 == 0;
-                float wear = ((x * 5 + y * 11) % 19) / 19f * 0.09f;
-                float shade = 0.92f + x / 256f * 0.08f;
+                float wear = noise[x, y] * 0.10f;
+                float shade = 0.90f + x / 256f * 0.10f;
                 Color c = red
-                    ? new Color(0.82f - wear, 0.07f, 0.08f)
-                    : new Color(0.94f - wear, 0.94f - wear, 0.95f - wear);
+                    ? new Color(0.80f - wear, 0.07f, 0.08f)
+                    : new Color(0.93f - wear, 0.93f - wear, 0.94f - wear);
+                float scuff = noise[(x / 3) * 3 % s, (y / 40) * 40 % s];
+                if (scuff > 0.78f) c *= 0.45f + scuff * 0.3f;
+                if (noise[(x + 77) % s, (y + 33) % s] > 0.965f)
+                    c = new Color(0.42f, 0.42f, 0.44f);  // concrete chip
                 return c * shade;
             });
             return kerbTexture;
@@ -2180,14 +2853,23 @@ namespace F1ManagerPrototype
         private static Texture2D GravelTexture()
         {
             if (gravelTexture != null) return gravelTexture;
-            const int s = 128;
+            const int s = 256;
             float[,] noise = NoiseField(s, 41);
             gravelTexture = MakeTexture(s, (x, y) =>
             {
-                float n = noise[x, y];
-                float stone = noise[(x / 3) * 3 % s, (y / 3) * 3 % s];
-                float v = 0.42f + stone * 0.30f + n * 0.10f;
-                return new Color(v, v * 0.92f, v * 0.78f);
+                // Individual stones (cell tone + grit), rake lines
+                // and dark tyre furrows dragged through the trap.
+                float stone = noise[(x / 5) * 5 % s, (y / 5) * 5 % s];
+                float grit = noise[x, y];
+                float v = 0.34f + stone * 0.38f + grit * 0.12f;
+                Color c = new Color(v, v * 0.90f, v * 0.74f);
+                if (stone > 0.92f) c = new Color(0.72f, 0.70f, 0.66f);
+                if (stone < 0.08f) c *= 0.55f;
+                float rake = Mathf.Sin((x + y) * 0.55f);
+                c *= 0.94f + rake * 0.05f;
+                float furrow = noise[(x / 6) * 6 % s, (y / 72) * 72 % s];
+                if (furrow > 0.80f) c *= 0.62f;
+                return c;
             });
             return gravelTexture;
         }
@@ -2197,13 +2879,17 @@ namespace F1ManagerPrototype
         private static Texture2D ConcreteTexture()
         {
             if (concreteTexture != null) return concreteTexture;
-            const int s = 128;
+            const int s = 256;
             float[,] noise = NoiseField(s, 53);
             concreteTexture = MakeTexture(s, (x, y) =>
             {
-                float v = 0.68f + noise[x, y] * 0.10f;
-                if (x % 64 < 2 || y % 64 < 2) v *= 0.78f;
-                if (noise[(x + 41) % s, (y + 17) % s] > 0.97f) v *= 0.85f;
+                float clump = noise[(x / 24) * 24 % s, (y / 24) * 24 % s];
+                float v = 0.62f + clump * 0.10f + noise[x, y] * 0.06f;
+                if (x % 85 < 2 || y % 85 < 2) v *= 0.74f;   // joints
+                if (noise[(x + 41) % s, (y + 17) % s] > 0.965f) v *= 0.8f;
+                // Rain streak stains running down the tile.
+                float streak = noise[(x / 4) * 4 % s, (y / 64) * 64 % s];
+                if (streak > 0.86f) v *= 0.82f;
                 return new Color(v, v, v * 1.02f);
             });
             return concreteTexture;
@@ -2219,11 +2905,18 @@ namespace F1ManagerPrototype
             float[,] noise = NoiseField(s, 67);
             canopyTexture = MakeTexture(s, (x, y) =>
             {
-                float clump = noise[(x / 8) * 8 % s, (y / 8) * 8 % s];
-                float leaf = noise[x, y];
-                float v = 0.55f + clump * 0.55f + leaf * 0.35f;
-                if (leaf > 0.93f) v += 0.35f; // sunlit leaf tips
-                return new Color(v * 0.85f, v, v * 0.85f);
+                // Deep shadow holes, mid leaf clumps and sparse warm
+                // sunlit tips - dark and irregular, never lime.
+                float clump = noise[(x / 10) * 10 % s, (y / 10) * 10 % s];
+                float leaf = noise[(x / 3) * 3 % s, (y / 3) * 3 % s];
+                float grit = noise[x, y];
+                float v = 0.30f + clump * 0.62f + leaf * 0.30f +
+                          grit * 0.14f;
+                Color c = new Color(v * 0.78f, v, v * 0.78f);
+                if (clump < 0.22f) c *= 0.45f;            // shadow hole
+                if (grit > 0.95f)                        // lit tips
+                    c = new Color(v * 1.05f, v * 1.12f, v * 0.72f);
+                return c;
             });
             return canopyTexture;
         }
@@ -2321,10 +3014,9 @@ namespace F1ManagerPrototype
             if (crowdTexture != null) return crowdTexture;
             Random.InitState(23);
             const int s = 512;
-            Color[,] dots = new Color[s / 4, s / 4];
-            // Bright, high-contrast clothing with plenty of light
-            // shirts so the banks read as a sunlit crowd from
-            // distance.
+            // One spectator per 12x16 px cell: denser banks than the
+            // old 16x32 grid, which read as sparse dots.
+            Color[,] dots = new Color[s / 3, s / 4];
             Color[] palette =
             {
                 new Color(0.97f, 0.96f, 0.94f), new Color(0.97f, 0.96f, 0.94f),
@@ -2332,24 +3024,47 @@ namespace F1ManagerPrototype
                 new Color(0.22f, 0.36f, 0.72f), new Color(0.95f, 0.76f, 0.24f),
                 new Color(0.92f, 0.62f, 0.52f), new Color(0.30f, 0.62f, 0.52f),
                 new Color(0.96f, 0.52f, 0.20f), new Color(0.62f, 0.72f, 0.88f),
-                new Color(0.24f, 0.24f, 0.30f), new Color(0.85f, 0.30f, 0.42f)
+                new Color(0.24f, 0.24f, 0.30f), new Color(0.85f, 0.30f, 0.42f),
+                new Color(0.45f, 0.68f, 0.30f), new Color(0.70f, 0.45f, 0.75f)
+            };
+            Color[] skins =
+            {
+                new Color(0.92f, 0.74f, 0.60f), new Color(0.85f, 0.64f, 0.50f),
+                new Color(0.72f, 0.52f, 0.40f), new Color(0.95f, 0.80f, 0.68f)
             };
             for (int y = 0; y < s / 4; y++)
-            for (int x = 0; x < s / 4; x++)
+            for (int x = 0; x < s / 3; x++)
                 dots[x, y] = palette[Random.Range(0, palette.Length)];
             crowdTexture = MakeTexture(s, (x, y) =>
             {
-                // Seat rows, stair aisles and a horizontal walkway.
-                if (y % 128 < 12) return new Color(0.62f, 0.66f, 0.74f);
-                if (x % 128 < 14) return new Color(0.52f, 0.56f, 0.65f);
-                if (y % 32 < 3) return new Color(0.42f, 0.45f, 0.52f);
-                Color c = dots[x / 4, y / 4];
-                // Head dot above shoulders in each seat cell.
-                int cellY = y % 32;
-                int cellX = x % 16;
-                if (cellY > 20 && cellY < 29 && cellX > 4 && cellX < 12)
-                    c = new Color(0.90f, 0.72f, 0.58f);
-                float shade = 0.92f + (y % 32) / 32f * 0.13f;
+                // Walkway, stair aisles with step lines, seat rows.
+                if (y % 170 < 14) return new Color(0.58f, 0.62f, 0.70f);
+                if (x % 170 < 16)
+                    return (y % 12 < 2)
+                        ? new Color(0.42f, 0.46f, 0.55f)
+                        : new Color(0.54f, 0.58f, 0.67f);
+                if (y % 16 < 2) return new Color(0.38f, 0.41f, 0.49f);
+                // Fan banners held across a few rows.
+                if (y > 300 && y < 332 && x > 210 && x < 330)
+                    return (x / 14) % 2 == 0
+                        ? new Color(0.85f, 0.08f, 0.10f)
+                        : Color.white;
+                if (y > 90 && y < 118 && x > 40 && x < 140)
+                    return (x / 12) % 2 == 0
+                        ? new Color(0.10f, 0.18f, 0.45f)
+                        : new Color(0.95f, 0.80f, 0.20f);
+                Color c = dots[x / 3 % (s / 3), y / 4];
+                int cellY = y % 16;
+                int cellX = x % 12;
+                // Head with hair cap above the shoulders.
+                if (cellY > 9 && cellY < 15 && cellX > 3 && cellX < 9)
+                {
+                    int idx = (x / 12 + y / 16 * 7) % skins.Length;
+                    c = cellY > 12
+                        ? new Color(0.16f, 0.13f, 0.11f)
+                        : skins[Mathf.Abs(idx)];
+                }
+                float shade = 0.90f + (y % 16) / 16f * 0.15f;
                 return c * shade;
             });
             return crowdTexture;
@@ -2363,25 +3078,40 @@ namespace F1ManagerPrototype
             const int s = 512;
             pitTexture = MakeTexture(s, (x, y) =>
             {
-                // Glass curtain wall with mullions and sky reflection.
+                // Glass curtain wall: mullions, diagonal sky
+                // reflection, floor slabs, warm lit rooms and dark
+                // interior silhouettes behind the glass.
                 if (y > 236)
                 {
-                    if (x % 64 < 5 || y % 68 < 5)
-                        return new Color(0.15f, 0.17f, 0.21f);
-                    float refl = 0.5f + 0.5f * Mathf.Sin((x + y) * 0.022f);
-                    float lit = ((x / 64) * 7 + (y / 68) * 3) % 5 == 0
-                        ? 0.10f : 0f;
-                    return new Color(0.26f + refl * 0.20f + lit,
-                        0.44f + refl * 0.18f + lit, 0.66f + refl * 0.14f);
+                    if (x % 52 < 4 || y % 62 < 5)
+                        return new Color(0.13f, 0.15f, 0.19f);
+                    int room = (x / 52) * 7 + (y / 62) * 3;
+                    float refl = 0.5f + 0.5f * Mathf.Sin((x + y * 1.6f) * 0.018f);
+                    Color glass = new Color(0.20f + refl * 0.24f,
+                        0.38f + refl * 0.22f, 0.58f + refl * 0.18f);
+                    if (room % 5 == 0)
+                        glass = Color.Lerp(glass,
+                            new Color(0.95f, 0.78f, 0.50f), 0.45f);
+                    if (room % 7 == 3 && y % 62 > 34)   // figure in room
+                        glass *= 0.45f;
+                    if ((y % 62) > 52) glass *= 0.75f;  // slab shadow
+                    return glass;
                 }
-                if (y > 208) return new Color(0.72f, 0.07f, 0.10f);
+                if (y > 208)
+                {
+                    // Red band with white signage bars.
+                    if (y > 218 && y < 232 && (x / 30) % 2 == 0)
+                        return Color.white;
+                    return new Color(0.74f, 0.07f, 0.10f);
+                }
                 if (y > 124)
                 {
-                    if (x % 84 < 5) return new Color(0.43f, 0.46f, 0.52f);
-                    if (y % 62 < 4) return new Color(0.62f, 0.65f, 0.70f);
-                    return new Color(0.84f, 0.86f, 0.89f);
+                    if (x % 84 < 5) return new Color(0.42f, 0.45f, 0.51f);
+                    if (y % 42 < 4) return new Color(0.60f, 0.63f, 0.68f);
+                    float v = 0.82f + ((x * 3 + y * 7) % 13) / 13f * 0.05f;
+                    return new Color(v, v + 0.01f, v + 0.03f);
                 }
-                return new Color(0.58f, 0.61f, 0.67f);
+                return new Color(0.55f, 0.58f, 0.64f);
             });
             return pitTexture;
         }
@@ -2413,10 +3143,16 @@ namespace F1ManagerPrototype
             float variant = Hash01(baseColor.r * 91f + baseColor.g * 57f +
                                    baseColor.b * 31f);
             float diagAt = 0.62f + variant * 0.18f;
+            Color[] pixels = new Color[w * h];
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                Color c = baseColor;
+                // Vertical gradient + diagonal sheen so boards catch
+                // the low sun instead of reading as flat colour.
+                float grad = 0.88f + (y / (float)h) * 0.20f;
+                float sheen = Mathf.Exp(-Mathf.Pow(
+                    (x / (float)w - 0.72f) / 0.16f, 2f)) * 0.13f;
+                Color c = baseColor * (grad + sheen);
                 float diag = (x - y * 0.8f) / w;
                 if (diag > diagAt + 0.06f) c = pale ? ink : dark;
                 else if (diag > diagAt) c = subInk;
@@ -2428,20 +3164,120 @@ namespace F1ManagerPrototype
                         ((x - 56) / 18) % 2 == 0)
                         c = Color.white;
                 }
-                // Headline text bars.
-                if (y > 88 && y < 132 && x > 164 && x < 456 &&
-                    ((x - 164) / 26) % 2 == 0)
-                    c = ink;
+                // Headline glyph bars: varied letter widths with
+                // counters, so it reads as a wordmark at distance.
+                if (y > 84 && y < 134 && x > 164 && x < 462)
+                {
+                    int glyph = (x - 164) / 34;
+                    int gx = (x - 164) % 34;
+                    bool stem = gx < 7 || gx > 24;
+                    bool bar = y < 94 || (y > 104 && y < 114) || y > 124;
+                    if (glyph % 3 == 0 ? (stem || bar)
+                        : glyph % 3 == 1 ? (gx < 7 || bar)
+                        : (stem && y > 94))
+                        c = ink;
+                }
                 if (y > 152 && y < 180 && x > 164 && x < 380 &&
                     ((x - 164) / 18) % 2 == 0)
                     c = subInk;
-                tex.SetPixel(x, y, c);
+                // Bottom sponsor stripe.
+                if (y < 20) c = pale ? ink : dark;
+                pixels[y * w + x] = c;
             }
+            tex.SetPixels(pixels);
             tex.wrapMode = TextureWrapMode.Repeat;
             tex.filterMode = FilterMode.Trilinear;
             tex.anisoLevel = 8;
             tex.Apply();
             BillboardCache[baseColor] = tex;
+            return tex;
+        }
+
+        private static Texture2D screenTexture;
+
+        // Timing screen: dark blue field, position rows, coloured
+        // team bars and a header strip.
+        private static Texture2D ScreenTexture()
+        {
+            if (screenTexture != null) return screenTexture;
+            screenTexture = MakeTexture(256, (x, y) =>
+            {
+                if (y > 222) return new Color(0.82f, 0.06f, 0.09f);
+                if (y > 196) return new Color(0.92f, 0.93f, 0.95f);
+                int row = y / 24;
+                if (y % 24 < 2) return new Color(0.10f, 0.16f, 0.28f);
+                Color[] bars =
+                {
+                    new Color(0.85f, 0.10f, 0.12f),
+                    new Color(0.15f, 0.35f, 0.85f),
+                    new Color(0.10f, 0.65f, 0.45f),
+                    new Color(0.95f, 0.60f, 0.10f)
+                };
+                if (x < 34) return bars[row % bars.Length];
+                if (x > 52 && x < 150 && (x / 14) % 2 == 0)
+                    return new Color(0.88f, 0.90f, 0.94f);
+                if (x > 176 && x < 240 && (x / 11) % 2 == 0)
+                    return new Color(0.55f, 0.85f, 0.60f);
+                return new Color(0.05f, 0.09f, 0.18f);
+            });
+            return screenTexture;
+        }
+
+        private static Texture2D lampTexture;
+
+        // Floodlight head: grid of individual lamp cells.
+        private static Texture2D LampTexture()
+        {
+            if (lampTexture != null) return lampTexture;
+            lampTexture = MakeTexture(128, (x, y) =>
+            {
+                if (x % 21 < 3 || y % 21 < 3)
+                    return new Color(0.18f, 0.19f, 0.22f);
+                float glow = 0.85f + ((x / 21 + y / 21) % 3) * 0.07f;
+                return new Color(glow, glow * 0.98f, glow * 0.92f);
+            });
+            return lampTexture;
+        }
+
+        private static readonly Dictionary<int, Texture2D> DistanceCache =
+            new Dictionary<int, Texture2D>();
+
+        // Braking board with a big block numeral (50 / 100 / 150)
+        // drawn from segment bars - fictional, no real branding.
+        private static Texture2D DistanceTexture(int number)
+        {
+            Texture2D cached;
+            if (DistanceCache.TryGetValue(number, out cached)) return cached;
+            string digits = number.ToString();
+            Texture2D tex = MakeTexture(256, (x, y) =>
+            {
+                if (x < 10 || x > 246 || y < 10 || y > 246)
+                    return Color.white;
+                Color c = new Color(0.07f, 0.07f, 0.09f);
+                int cellW = 220 / digits.Length;
+                int idx = Mathf.Clamp((x - 18) / cellW, 0,
+                    digits.Length - 1);
+                int lx = (x - 18) % cellW;
+                int digit = digits[idx] - '0';
+                bool top = y > 196 && y < 228;
+                bool mid = y > 114 && y < 142;
+                bool bot = y > 30 && y < 62;
+                bool left = lx > 8 && lx < 30;
+                bool right = lx > cellW - 32 && lx < cellW - 10;
+                bool upper = y >= 142 && y <= 196;
+                bool lower = y >= 62 && y <= 114;
+                bool on = false;
+                if (digit == 0) on = top || bot || ((left || right) &&
+                                     (upper || lower));
+                else if (digit == 1) on = right && (upper || lower) ||
+                                          top && lx > cellW - 52;
+                else if (digit == 5) on = top || mid || bot ||
+                                          (left && upper) ||
+                                          (right && lower);
+                if (on && x > 18 && x < 238) c = Color.white;
+                return c;
+            });
+            DistanceCache[number] = tex;
             return tex;
         }
 
@@ -2495,8 +3331,7 @@ namespace F1ManagerPrototype
             for (int y = 0; y < s; y++)
             for (int x = 0; x < s; x++)
             {
-                bool wire = (x % 8 < 2) || (y % 8 < 2) ||
-                            ((x + y) % 16 < 2) || ((x - y + s) % 16 < 2);
+                bool wire = ((x + y) % 10 < 2) || ((x - y + s) % 10 < 2);
                 fenceTexture.SetPixel(x, y, wire
                     ? new Color(0.30f, 0.33f, 0.38f, 0.95f)
                     : new Color(0.30f, 0.33f, 0.38f, 0.03f));

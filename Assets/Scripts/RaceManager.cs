@@ -96,6 +96,28 @@ namespace F1ManagerPrototype
         private Text fullscreenText;
         private RectTransform rotateRt;
         private readonly List<Text> orderButtonTexts = new List<Text>();
+        // Team-selection menu state. The race does not simulate until
+        // START RACE is tapped; MENU returns here with a clean reset.
+        private int selectedTeam = 1; // Ferrari until the player picks.
+        private bool raceStarted;
+        private bool raceFinished;
+        private float menuOrbit = 0.75f; // front three-quarter view
+        private Racer detailedRacer;
+        private GameObject menuRoot;
+        private Text menuTitleText;
+        private Text menuInfoText;
+        private Image menuAccentImage;
+        private Image startButtonImage;
+        private Text startButtonText;
+        private GridLayoutGroup teamGrid;
+        private RectTransform teamGridRt;
+        private RectTransform menuButtonRt;
+        private Text menuButtonText;
+        private readonly List<Image> teamRowImages = new List<Image>();
+        private readonly List<Text> teamRowTexts = new List<Text>();
+        private readonly List<string> teamRowLabels = new List<string>();
+        private readonly List<GameObject> raceHudObjects = new List<GameObject>();
+        private readonly List<Image> accentStrips = new List<Image>();
 
         private static readonly string[] TeamNames =
         {
@@ -139,7 +161,7 @@ namespace F1ManagerPrototype
             track = TrackBuilder.Build(transform);
             CreateRacers();
             BuildHud();
-            SetRadio("Tap FULLSCREEN and rotate to landscape for the full view.");
+            EnterMenu();
         }
 
         private void SetupEnvironment()
@@ -276,7 +298,7 @@ namespace F1ManagerPrototype
             {
                 for (int d = 0; d < 2; d++)
                 {
-                    bool isPlayer = team == 1; // Ferrari by default.
+                    bool isPlayer = team == selectedTeam;
                     bool isHero = isPlayer && d == 0;
                     Transform[] wheels;
                     GameObject car = CarFactory.CreateCar(
@@ -307,6 +329,7 @@ namespace F1ManagerPrototype
                         Position = grid + 1
                     };
                     racers.Add(r);
+                    if (isHero) detailedRacer = r;
                     grid++;
                 }
             }
@@ -317,10 +340,19 @@ namespace F1ManagerPrototype
         {
             AdaptHudToScreen();
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            if (!raceStarted)
+            {
+                // Menu: field sits on the grid, camera slowly orbits the
+                // selected team's lead car. No simulation, no race HUD.
+                UpdateMenuCamera(dt);
+                UpdateSunGlare();
+                return;
+            }
             raceTime += dt;
             Simulate(dt);
             UpdateCarTransforms(dt);
             UpdateCamera(dt);
+            CheckFinish();
 
             hudTimer -= dt;
             if (hudTimer <= 0f)
@@ -410,8 +442,7 @@ namespace F1ManagerPrototype
 
             if (swapRequested && swapLeader != null)
             {
-                Racer currentLeader = racers[2].Distance > racers[3].Distance
-                    ? racers[2] : racers[3];
+                Racer currentLeader = Hero();
                 if (currentLeader != swapLeader)
                 {
                     swapRequested = false;
@@ -699,14 +730,220 @@ namespace F1ManagerPrototype
             }
         }
 
-        private Racer OtherPlayer(Racer r)
+        // The two player cars are always the selected team's pair, in
+        // grid order: driver 0 first, then driver 1.
+        private Racer PlayerA()
         {
-            return r == racers[2] ? racers[3] : racers[2];
+            return racers[selectedTeam * 2];
         }
 
+        private Racer PlayerB()
+        {
+            return racers[selectedTeam * 2 + 1];
+        }
+
+        private Racer OtherPlayer(Racer r)
+        {
+            return r == PlayerA() ? PlayerB() : PlayerA();
+        }
+
+        // Camera/HUD hero: whichever player car is currently ahead.
         private Racer Hero()
         {
-            return racers[2].Distance >= racers[3].Distance ? racers[2] : racers[3];
+            return PlayerA().Distance >= PlayerB().Distance
+                ? PlayerA() : PlayerB();
+        }
+
+        private void ApplySelection()
+        {
+            for (int i = 0; i < racers.Count; i++)
+            {
+                racers[i].IsPlayer = i / 2 == selectedTeam;
+                racers[i].IsHero = racers[i].IsPlayer && i % 2 == 0;
+            }
+            // Pit-wall accent strips take the selected livery colour.
+            Color accent = Color.Lerp(TeamColors[selectedTeam],
+                Color.white, 0.12f);
+            accent.a = 0.75f;
+            foreach (Image strip in accentStrips)
+                if (strip != null) strip.color = accent;
+        }
+
+        private void SelectTeam(int team)
+        {
+            selectedTeam = Mathf.Clamp(team, 0, TeamNames.Length - 1);
+            ApplySelection();
+            RefreshTeamRows();
+            // Preview camera jumps to the new car on the next frame
+            // (same orbit angle), so the tap has instant feedback.
+        }
+
+        // Clean, repeatable reset to the staggered grid. BasePace is
+        // kept from creation so restarts do not reshuffle team strength.
+        private void ResetRace()
+        {
+            for (int i = 0; i < racers.Count; i++)
+            {
+                Racer r = racers[i];
+                r.Distance = -i * 9f;
+                r.SpeedKmh = 0f;
+                r.TargetSpeedKmh = 0f;
+                r.PrevSpeed = 0f;
+                r.TyreWear = Random.Range(0f, 4f);
+                r.Lateral = i % 2 == 0 ? -2.35f : 2.35f;
+                r.LateralTarget = r.Lateral;
+                r.LateralRate = 1.5f;
+                r.PitTimer = 0f;
+                r.PitStops = 0;
+                r.Position = i + 1;
+                r.WheelAngle = 0f;
+                r.AlongsideTimer = 0f;
+            }
+            paceMode = PaceMode.Balanced;
+            holdPosition = false;
+            holdLeader = null;
+            swapRequested = false;
+            swapLeader = null;
+            raceTime = 0f;
+            hudTimer = 0f;
+            radioTimer = 0f;
+            raceFinished = false;
+            broadcastInit = false;
+            if (menuButtonText != null) menuButtonText.text = "MENU";
+            UpdateCarTransforms(0f);
+        }
+
+        private void EnterMenu()
+        {
+            raceStarted = false;
+            ResetRace();
+            ApplySelection();
+            RefreshTeamRows();
+            if (menuRoot != null) menuRoot.SetActive(true);
+            SetRaceHudVisible(false);
+            if (rotateRt != null) rotateRt.gameObject.SetActive(false);
+            if (speedOverlay != null)
+                speedOverlay.color = new Color(1f, 1f, 1f, 0f);
+            UpdateMenuCamera(0f);
+        }
+
+        private void StartRace()
+        {
+            ApplySelection();
+            EnsureDetailedHero();
+            ResetRace();
+            raceStarted = true;
+            if (menuRoot != null) menuRoot.SetActive(false);
+            SetRaceHudVisible(true);
+            if (rotateRt != null)
+                rotateRt.gameObject.SetActive(layoutInit && layoutPortrait);
+            if (cameraMode == CameraMode.Chase) SnapChaseCamera();
+            UpdateHud();
+            SetRadio("Engineer: Green light, " + PlayerA().Code +
+                     " and " + PlayerB().Code + ". Push now.");
+        }
+
+        private void CheckFinish()
+        {
+            if (raceFinished || track == null) return;
+            Racer leader = racers[0];
+            foreach (Racer r in racers)
+                if (r.Distance > leader.Distance) leader = r;
+            if (leader.Distance < TotalLaps * track.Length) return;
+            raceFinished = true;
+            if (menuButtonText != null) menuButtonText.text = "CHANGE TEAM";
+            SetRadio("Chequered flag - " + leader.Code +
+                     " wins. Tap CHANGE TEAM for a new race.");
+        }
+
+        private void SetRaceHudVisible(bool visible)
+        {
+            foreach (GameObject go in raceHudObjects)
+                if (go != null) go.SetActive(visible);
+        }
+
+        // Only one car is built at full detail (iPhone WebGL budget).
+        // Move that detail to the selected team's lead car at race
+        // start, once, rather than on every menu tap.
+        private void EnsureDetailedHero()
+        {
+            Racer hero = PlayerA();
+            if (detailedRacer == hero) return;
+            if (detailedRacer != null) RebuildCar(detailedRacer, false);
+            RebuildCar(hero, true);
+            detailedRacer = hero;
+        }
+
+        private void RebuildCar(Racer r, bool detailed)
+        {
+            Transform oldRoot = r.Root;
+            Transform[] wheels;
+            GameObject car = CarFactory.CreateCar(r.Livery, detailed,
+                out wheels);
+            car.name = r.Team + " " + r.Code;
+            car.transform.SetParent(transform, false);
+            if (oldRoot != null)
+            {
+                car.transform.position = oldRoot.position;
+                car.transform.rotation = oldRoot.rotation;
+            }
+            r.Root = car.transform;
+            r.Wheels = wheels;
+            // Deferred destroy: old and new share a livery and a spot
+            // for one frame, which is invisible in practice. Shared
+            // cached materials / primitive meshes are never destroyed.
+            if (oldRoot != null) Object.Destroy(oldRoot.gameObject);
+        }
+
+        // Slow orbit around the selected team's lead car on the grid.
+        // Height clears neighbouring cars; radius stays inside the
+        // catch fence. In landscape the view is yawed so the car sits
+        // right of the team panel instead of behind it.
+        private void UpdateMenuCamera(float dt)
+        {
+            if (cam == null || racers.Count == 0) return;
+            Racer preview = PlayerA();
+            menuOrbit += dt * 0.32f;
+            Vector3 carPos = preview.Root.position;
+            Vector3 fwd = preview.Root.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+            fwd.Normalize();
+            Vector3 side = new Vector3(fwd.z, 0f, -fwd.x);
+            bool portrait = Screen.height > Screen.width;
+            float radius = portrait ? 11.8f : 10.6f;
+            float height = portrait ? 3.6f : 2.7f;
+            cam.transform.position = carPos +
+                fwd * (Mathf.Cos(menuOrbit) * radius) +
+                side * (Mathf.Sin(menuOrbit) * radius) +
+                Vector3.up * height;
+            cam.transform.LookAt(carPos + Vector3.up * 0.55f);
+            if (portrait)
+                // Pitch down: car rises into the band above the grid.
+                cam.transform.Rotate(11f, 0f, 0f, Space.Self);
+            else
+                cam.transform.Rotate(0f, -16f, 0f, Space.Self);
+            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView,
+                portrait ? 74f : 54f, dt > 0f ? dt * 3f : 1f);
+            broadcastInit = false;
+        }
+
+        private void SnapChaseCamera()
+        {
+            Racer hero = Hero();
+            Vector3 heroPos = hero.Root.position;
+            Vector3 fwd = hero.Root.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+            fwd.Normalize();
+            Vector3 side = new Vector3(fwd.z, 0f, -fwd.x);
+            bool portrait = Screen.height > Screen.width;
+            cam.transform.position = heroPos -
+                fwd * (portrait ? 11.4f : 8.0f) +
+                side * (portrait ? 0f : 0.65f) +
+                Vector3.up * (portrait ? 2.95f : 1.95f);
+            cam.transform.LookAt(heroPos + fwd * 16f + Vector3.up * 1.1f);
+            cam.fieldOfView = portrait ? 80f : 62f;
         }
 
         private void UpdateCarTransforms(float dt)
@@ -944,7 +1181,8 @@ namespace F1ManagerPrototype
             float refAspect = reference.x / reference.y;
             hudScaler.matchWidthOrHeight = aspect >= refAspect ? 1f : 0f;
             if (cam != null) cam.rect = new Rect(0f, 0f, 1f, 1f);
-            if (rotateRt != null) rotateRt.gameObject.SetActive(portrait);
+            if (rotateRt != null)
+                rotateRt.gameObject.SetActive(portrait && raceStarted);
             if (fullscreenText != null)
                 fullscreenText.text = Screen.fullScreen ? "EXIT FULL" : "FULLSCREEN";
             if (!layoutInit || portrait != layoutPortrait)
@@ -952,6 +1190,7 @@ namespace F1ManagerPrototype
                 layoutInit = true;
                 layoutPortrait = portrait;
                 LayoutHud(portrait);
+                LayoutMenu(portrait);
             }
         }
 
@@ -976,7 +1215,7 @@ namespace F1ManagerPrototype
             if (towerRt == null) return;
             if (rotateRt != null)
             {
-                rotateRt.gameObject.SetActive(portrait);
+                rotateRt.gameObject.SetActive(portrait && raceStarted);
                 if (portrait)
                     SetRect(rotateRt, new Vector2(0.5f, 0.5f),
                         new Vector2(0f, -215f), new Vector2(640f, 104f));
@@ -993,6 +1232,9 @@ namespace F1ManagerPrototype
                 SetRect(sectorRt, new Vector2(1f, 1f),
                     new Vector2(-12f, -80f), new Vector2(250f, 54f));
                 if (sectorText != null) sectorText.fontSize = 25;
+                SetRect(menuButtonRt, new Vector2(1f, 1f),
+                    new Vector2(-12f, -146f), new Vector2(200f, 50f));
+                if (menuButtonText != null) menuButtonText.fontSize = 20;
                 // Radio full-width under the tower, wraps to two lines.
                 SetRect(radioRt, new Vector2(0f, 1f),
                     new Vector2(12f, -404f), new Vector2(696f, 64f));
@@ -1031,6 +1273,9 @@ namespace F1ManagerPrototype
                 SetRect(sectorRt, new Vector2(1f, 1f),
                     new Vector2(-14f, -84f), new Vector2(228f, 58f));
                 if (sectorText != null) sectorText.fontSize = 26;
+                SetRect(menuButtonRt, new Vector2(1f, 1f),
+                    new Vector2(-14f, -152f), new Vector2(204f, 50f));
+                if (menuButtonText != null) menuButtonText.fontSize = 20;
                 SetRect(radioRt, new Vector2(0.5f, 1f),
                     new Vector2(0f, -14f), new Vector2(520f, 50f));
                 if (radioText != null) radioText.fontSize = 19;
@@ -1040,7 +1285,7 @@ namespace F1ManagerPrototype
                     new Vector2(-14f, 14f), new Vector2(282f, 140f));
                 if (heroText != null) heroText.fontSize = 40;
                 SetRect(modeRt, new Vector2(0.5f, 0f),
-                    new Vector2(0f, 92f), new Vector2(500f, 36f));
+                    new Vector2(0f, 92f), new Vector2(620f, 36f));
                 if (modeText != null) modeText.fontSize = 18;
                 // One row of 7, clear of minimap (ends x=214) and the
                 // speed block (starts x=904) in the 1200-wide frame.
@@ -1155,6 +1400,7 @@ namespace F1ManagerPrototype
             GameObject tower = Panel(canvasGo.transform, new Vector2(0f, 1f),
                 new Vector2(14f, -14f), new Vector2(215f, 372f));
             towerRt = tower.GetComponent<RectTransform>();
+            raceHudObjects.Add(tower);
             timingText = Label(tower.transform, "", 17, TextAnchor.UpperLeft);
             Stretch(timingText.rectTransform, 10f);
 
@@ -1162,6 +1408,7 @@ namespace F1ManagerPrototype
             GameObject heroPanel = Panel(canvasGo.transform, new Vector2(1f, 0f),
                 new Vector2(-14f, 14f), new Vector2(282f, 132f));
             heroRt = heroPanel.GetComponent<RectTransform>();
+            raceHudObjects.Add(heroPanel);
             heroText = Label(heroPanel.transform, "", 38, TextAnchor.MiddleRight);
             Stretch(heroText.rectTransform, 10f);
             // RPM bar + DRS indicator under the speed readout.
@@ -1198,6 +1445,7 @@ namespace F1ManagerPrototype
             GameObject mapPanel = Panel(canvasGo.transform, new Vector2(0f, 0f),
                 new Vector2(14f, 96f), new Vector2(190f, 150f));
             mapRt = mapPanel.GetComponent<RectTransform>();
+            raceHudObjects.Add(mapPanel);
             // Bare outline minimap like the reference: near-transparent panel.
             mapPanel.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.09f, 0.18f);
             GameObject mapGo = new GameObject("Minimap");
@@ -1210,6 +1458,7 @@ namespace F1ManagerPrototype
             GameObject sectorPanel = Panel(canvasGo.transform, new Vector2(1f, 1f),
                 new Vector2(-14f, -72f), new Vector2(210f, 54f));
             sectorRt = sectorPanel.GetComponent<RectTransform>();
+            raceHudObjects.Add(sectorPanel);
             sectorText = Label(sectorPanel.transform, "", 24, TextAnchor.MiddleCenter);
             sectorText.fontStyle = FontStyle.Bold;
             Stretch(sectorText.rectTransform, 6f);
@@ -1218,6 +1467,7 @@ namespace F1ManagerPrototype
             GameObject radioPanel = Panel(canvasGo.transform, new Vector2(0.5f, 1f),
                 new Vector2(0f, -14f), new Vector2(560f, 44f));
             radioRt = radioPanel.GetComponent<RectTransform>();
+            raceHudObjects.Add(radioPanel);
             radioText = Label(radioPanel.transform, "", 18, TextAnchor.MiddleCenter);
             radioText.horizontalOverflow = HorizontalWrapMode.Wrap;
             Stretch(radioText.rectTransform, 8f);
@@ -1231,6 +1481,7 @@ namespace F1ManagerPrototype
             barRt.pivot = new Vector2(0.5f, 0f);
             barRt.anchoredPosition = new Vector2(0f, 14f);
             barRt.sizeDelta = new Vector2(760f, 62f);
+            raceHudObjects.Add(bar);
             GridLayoutGroup layout = bar.AddComponent<GridLayoutGroup>();
             orderGrid = layout;
             layout.cellSize = new Vector2(102f, 54f);
@@ -1258,7 +1509,7 @@ namespace F1ManagerPrototype
             AddButton(bar.transform, "SWAP", () =>
             {
                 swapRequested = true;
-                swapLeader = racers[2].Distance > racers[3].Distance ? racers[2] : racers[3];
+                swapLeader = Hero();
                 holdPosition = false;
                 holdLeader = null;
                 SetRadio("Engineer: Team order, swap positions, no fighting.");
@@ -1266,9 +1517,7 @@ namespace F1ManagerPrototype
             AddButton(bar.transform, "HOLD", () =>
             {
                 holdPosition = !holdPosition;
-                holdLeader = holdPosition
-                    ? (racers[2].Distance > racers[3].Distance ? racers[2] : racers[3])
-                    : null;
+                holdLeader = holdPosition ? Hero() : null;
                 swapRequested = false;
                 swapLeader = null;
                 SetRadio(holdPosition
@@ -1302,6 +1551,27 @@ namespace F1ManagerPrototype
             fsText.fontStyle = FontStyle.Bold;
             Stretch(fsText.rectTransform, 2f);
 
+            // MENU button (race only): back to team selection with a
+            // full reset. Becomes CHANGE TEAM after the chequered flag.
+            GameObject menuBtnGo = new GameObject("Menu Button");
+            menuBtnGo.transform.SetParent(canvasGo.transform, false);
+            menuButtonRt = menuBtnGo.AddComponent<RectTransform>();
+            menuButtonRt.anchorMin = new Vector2(1f, 1f);
+            menuButtonRt.anchorMax = new Vector2(1f, 1f);
+            menuButtonRt.pivot = new Vector2(1f, 1f);
+            menuButtonRt.anchoredPosition = new Vector2(-14f, -152f);
+            menuButtonRt.sizeDelta = new Vector2(204f, 50f);
+            Image menuBtnImg = menuBtnGo.AddComponent<Image>();
+            menuBtnImg.color = new Color(0.04f, 0.05f, 0.08f, 0.90f);
+            Button menuBtn = menuBtnGo.AddComponent<Button>();
+            menuBtn.targetGraphic = menuBtnImg;
+            menuBtn.onClick.AddListener(EnterMenu);
+            menuButtonText = Label(menuBtnGo.transform, "MENU", 20,
+                TextAnchor.MiddleCenter);
+            menuButtonText.fontStyle = FontStyle.Bold;
+            Stretch(menuButtonText.rectTransform, 2f);
+            raceHudObjects.Add(menuBtnGo);
+
             // Rotate-to-landscape prompt (portrait only, non-blocking:
             // raycasts pass through so the FULLSCREEN button and order
             // buttons stay tappable underneath it).
@@ -1323,9 +1593,11 @@ namespace F1ManagerPrototype
             GameObject modePanel = Panel(canvasGo.transform, new Vector2(0.5f, 0f),
                 new Vector2(0f, 84f), new Vector2(460f, 34f));
             modeRt = modePanel.GetComponent<RectTransform>();
+            raceHudObjects.Add(modePanel);
             modeText = Label(modePanel.transform, "", 17, TextAnchor.MiddleCenter);
             modeText.horizontalOverflow = HorizontalWrapMode.Wrap;
             Stretch(modeText.rectTransform, 4f);
+            BuildMenu(canvasGo.transform);
             if (rotateRt != null) rotateRt.SetAsLastSibling();
             if (fullscreenRt != null) fullscreenRt.SetAsLastSibling();
         }
@@ -1340,7 +1612,8 @@ namespace F1ManagerPrototype
 
         private void PitPlayerCar()
         {
-            Racer target = racers[2].TyreWear >= racers[3].TyreWear ? racers[2] : racers[3];
+            Racer target = PlayerA().TyreWear >= PlayerB().TyreWear
+                ? PlayerA() : PlayerB();
             if (target.PitTimer > 0f)
             {
                 SetRadio("Engineer: " + target.Code + " is already in the pits.");
@@ -1354,6 +1627,8 @@ namespace F1ManagerPrototype
         private void SetRadio(string message)
         {
             if (radioText != null) radioText.text = message;
+            if (!raceStarted && menuInfoText != null)
+                menuInfoText.text = message;
             radioTimer = 6f;
         }
 
@@ -1425,10 +1700,12 @@ namespace F1ManagerPrototype
 
             string pace = paceMode == PaceMode.Attack ? "ATTACK"
                 : paceMode == PaceMode.SaveTyres ? "SAVE TYRE" : "BALANCE";
-            modeText.text = "Ferrari: " + pace +
+            modeText.text = TeamNames[selectedTeam] + " | " + pace +
                 (holdPosition ? " | HOLD" : "") +
-                " | LEC tyre " + Mathf.RoundToInt(racers[2].TyreWear) + "%" +
-                " | HAM tyre " + Mathf.RoundToInt(racers[3].TyreWear) + "%" +
+                " | " + PlayerA().Code + " " +
+                Mathf.RoundToInt(PlayerA().TyreWear) + "% " +
+                PlayerB().Code + " " +
+                Mathf.RoundToInt(PlayerB().TyreWear) + "%" +
                 " | " + CameraName();
 
             DrawMinimap();
@@ -1483,7 +1760,7 @@ namespace F1ManagerPrototype
                 int x = Mathf.RoundToInt(Mathf.InverseLerp(min.x, max.x, pos.x) * (w - 16)) + 8;
                 int y = Mathf.RoundToInt(Mathf.InverseLerp(min.y, max.y, pos.z) * (h - 16)) + 8;
                 Color32 c = r.IsPlayer
-                    ? new Color32(255, 40, 40, 255)
+                    ? (Color32)Color.Lerp(r.Livery, Color.white, 0.35f)
                     : new Color32(160, 175, 200, 255);
                 int rad = r.IsPlayer ? 3 : 2;
                 for (int dx = -rad; dx <= rad; dx++)
@@ -1586,6 +1863,214 @@ namespace F1ManagerPrototype
             return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f));
         }
 
+        // ---------------- Team selection menu ----------------
+        // Original manager-style start screen: title, 11 team rows with
+        // livery bands and driver codes, START RACE as the 12th grid
+        // cell. The backdrop is translucent so the orbiting preview
+        // car stays visible (right side in landscape, a clear band
+        // between title and grid in portrait).
+
+        private static Color TextOn(Color bg)
+        {
+            float lum = 0.2126f * bg.r + 0.7152f * bg.g + 0.0722f * bg.b;
+            return lum > 0.55f ? new Color(0.05f, 0.05f, 0.07f) : Color.white;
+        }
+
+        private void BuildMenu(Transform canvas)
+        {
+            menuRoot = new GameObject("Team Select Menu");
+            menuRoot.transform.SetParent(canvas, false);
+            RectTransform rootRt = menuRoot.AddComponent<RectTransform>();
+            Stretch(rootRt, 0f);
+            Image backdrop = menuRoot.AddComponent<Image>();
+            backdrop.color = new Color(0.01f, 0.02f, 0.04f, 0.34f);
+            backdrop.raycastTarget = true;
+
+            // Livery accent line across the very top.
+            GameObject accentGo = new GameObject("Menu Accent");
+            accentGo.transform.SetParent(menuRoot.transform, false);
+            RectTransform accentRt = accentGo.AddComponent<RectTransform>();
+            accentRt.anchorMin = new Vector2(0f, 1f);
+            accentRt.anchorMax = new Vector2(1f, 1f);
+            accentRt.pivot = new Vector2(0.5f, 1f);
+            accentRt.anchoredPosition = Vector2.zero;
+            accentRt.sizeDelta = new Vector2(0f, 7f);
+            menuAccentImage = accentGo.AddComponent<Image>();
+            menuAccentImage.raycastTarget = false;
+
+            menuTitleText = Label(menuRoot.transform, "", 54,
+                TextAnchor.MiddleCenter);
+            menuTitleText.lineSpacing = 1.05f;
+            Outline titleOutline =
+                menuTitleText.gameObject.AddComponent<Outline>();
+            titleOutline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            titleOutline.effectDistance = new Vector2(2f, -2f);
+
+            GameObject gridGo = new GameObject("Team Grid");
+            gridGo.transform.SetParent(menuRoot.transform, false);
+            teamGridRt = gridGo.AddComponent<RectTransform>();
+            teamGrid = gridGo.AddComponent<GridLayoutGroup>();
+            teamGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            teamGrid.constraintCount = 2;
+            teamGrid.childAlignment = TextAnchor.UpperLeft;
+
+            for (int team = 0; team < TeamNames.Length; team++)
+            {
+                int captured = team;
+                GameObject row = new GameObject("Team " + TeamNames[team]);
+                row.transform.SetParent(gridGo.transform, false);
+                Image rowImg = row.AddComponent<Image>();
+                rowImg.color = new Color(0.03f, 0.04f, 0.07f, 0.88f);
+                Button rowBtn = row.AddComponent<Button>();
+                rowBtn.targetGraphic = rowImg;
+                rowBtn.onClick.AddListener(() => SelectTeam(captured));
+                teamRowImages.Add(rowImg);
+
+                // Livery colour band down the left edge of the row.
+                GameObject bandGo = new GameObject("Livery Band");
+                bandGo.transform.SetParent(row.transform, false);
+                RectTransform bandRt = bandGo.AddComponent<RectTransform>();
+                bandRt.anchorMin = new Vector2(0f, 0f);
+                bandRt.anchorMax = new Vector2(0f, 1f);
+                bandRt.pivot = new Vector2(0f, 0.5f);
+                bandRt.anchoredPosition = Vector2.zero;
+                bandRt.sizeDelta = new Vector2(16f, 0f);
+                Image bandImg = bandGo.AddComponent<Image>();
+                // Brightened a touch so near-black liveries still read.
+                bandImg.color = Color.Lerp(TeamColors[team], Color.white, 0.18f);
+                bandImg.raycastTarget = false;
+
+                string label = "<b>" + TeamNames[team] + "</b>\n" +
+                    DriverCodes[team, 0] + "  /  " + DriverCodes[team, 1];
+                teamRowLabels.Add(label);
+                Text rowText = Label(row.transform, label, 19,
+                    TextAnchor.MiddleLeft);
+                rowText.lineSpacing = 0.98f;
+                Stretch(rowText.rectTransform, 2f);
+                rowText.rectTransform.offsetMin = new Vector2(30f, 2f);
+                rowText.rectTransform.offsetMax = new Vector2(-8f, -2f);
+                teamRowTexts.Add(rowText);
+            }
+
+            // START RACE fills the 12th cell, in the selected livery.
+            GameObject startGo = new GameObject("Start Race Button");
+            startGo.transform.SetParent(gridGo.transform, false);
+            startButtonImage = startGo.AddComponent<Image>();
+            Button startBtn = startGo.AddComponent<Button>();
+            startBtn.targetGraphic = startButtonImage;
+            startBtn.onClick.AddListener(StartRace);
+            startButtonText = Label(startGo.transform, "START RACE >", 23,
+                TextAnchor.MiddleCenter);
+            startButtonText.fontStyle = FontStyle.Bold;
+            Stretch(startButtonText.rectTransform, 2f);
+
+            menuInfoText = Label(menuRoot.transform, "", 17,
+                TextAnchor.MiddleCenter);
+            menuInfoText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            menuInfoText.lineSpacing = 1.1f;
+            Outline infoOutline =
+                menuInfoText.gameObject.AddComponent<Outline>();
+            infoOutline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            infoOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            LayoutMenu(Screen.height > Screen.width);
+            RefreshTeamRows();
+        }
+
+        private void LayoutMenu(bool portrait)
+        {
+            if (menuRoot == null) return;
+            if (portrait)
+            {
+                // Title top, grid low: the band between them is the
+                // car-preview window.
+                SetRect(menuTitleText.rectTransform, new Vector2(0.5f, 1f),
+                    new Vector2(0f, -16f), new Vector2(680f, 122f));
+                menuTitleText.alignment = TextAnchor.MiddleCenter;
+                menuTitleText.text =
+                    "<size=58><b>F1 MANAGER</b></size>\n" +
+                    "<size=24>SELECT YOUR TEAM</size>";
+                teamGrid.cellSize = new Vector2(332f, 86f);
+                teamGrid.spacing = new Vector2(10f, 10f);
+                SetRect(teamGridRt, new Vector2(0f, 0f),
+                    new Vector2(23f, 92f), new Vector2(674f, 566f));
+                foreach (Text t in teamRowTexts) t.fontSize = 25;
+                if (startButtonText != null) startButtonText.fontSize = 30;
+                SetRect(menuInfoText.rectTransform, new Vector2(0.5f, 0f),
+                    new Vector2(0f, 14f), new Vector2(680f, 64f));
+                menuInfoText.alignment = TextAnchor.MiddleCenter;
+                menuInfoText.fontSize = 20;
+            }
+            else
+            {
+                // Panel on the left, preview car on the right.
+                SetRect(menuTitleText.rectTransform, new Vector2(0f, 1f),
+                    new Vector2(24f, -14f), new Vector2(640f, 90f));
+                menuTitleText.alignment = TextAnchor.MiddleLeft;
+                menuTitleText.text =
+                    "<size=46><b>F1 MANAGER</b></size>\n" +
+                    "<size=21>SELECT YOUR TEAM</size>";
+                teamGrid.cellSize = new Vector2(302f, 54f);
+                teamGrid.spacing = new Vector2(8f, 8f);
+                SetRect(teamGridRt, new Vector2(0f, 0f),
+                    new Vector2(24f, 56f), new Vector2(612f, 364f));
+                foreach (Text t in teamRowTexts) t.fontSize = 19;
+                if (startButtonText != null) startButtonText.fontSize = 23;
+                SetRect(menuInfoText.rectTransform, new Vector2(0f, 0f),
+                    new Vector2(24f, 8f), new Vector2(612f, 40f));
+                menuInfoText.alignment = TextAnchor.MiddleLeft;
+                menuInfoText.fontSize = 16;
+            }
+            RefreshTeamRows();
+        }
+
+        private void RefreshTeamRows()
+        {
+            if (teamRowImages.Count == 0) return;
+            for (int i = 0; i < teamRowImages.Count; i++)
+            {
+                bool selected = i == selectedTeam;
+                if (selected)
+                {
+                    Color bg = Color.Lerp(TeamColors[i], Color.black, 0.38f);
+                    bg.a = 0.97f;
+                    teamRowImages[i].color = bg;
+                    teamRowTexts[i].color = TextOn(bg);
+                }
+                else
+                {
+                    teamRowImages[i].color =
+                        new Color(0.03f, 0.04f, 0.07f, 0.88f);
+                    teamRowTexts[i].color = new Color(1f, 1f, 1f, 0.92f);
+                }
+                teamRowTexts[i].text =
+                    (selected ? "> " : "  ") + teamRowLabels[i];
+            }
+            if (startButtonImage != null)
+            {
+                Color startBg = Color.Lerp(TeamColors[selectedTeam],
+                    Color.black, 0.12f);
+                startBg.a = 0.97f;
+                startButtonImage.color = startBg;
+                if (startButtonText != null)
+                    startButtonText.color = TextOn(startBg);
+            }
+            if (menuAccentImage != null)
+                menuAccentImage.color = Color.Lerp(
+                    TeamColors[selectedTeam], Color.white, 0.15f);
+            if (menuInfoText != null)
+            {
+                string codes = DriverCodes[selectedTeam, 0] + " / " +
+                               DriverCodes[selectedTeam, 1];
+                menuInfoText.text = layoutPortrait
+                    ? "YOUR TEAM: " + TeamNames[selectedTeam] + " - " +
+                      codes + "  |  " + TotalLaps + " LAPS\n" +
+                      "Tap a team to preview its car, then START RACE."
+                    : TeamNames[selectedTeam] + ": " + codes + "  |  " +
+                      TotalLaps + " LAPS  |  Tap a team, then START RACE";
+            }
+        }
+
         // ---------------- UI helpers ----------------
 
         private GameObject Panel(Transform parent, Vector2 anchor,
@@ -1612,6 +2097,7 @@ namespace F1ManagerPrototype
             Image stripImg = strip.AddComponent<Image>();
             stripImg.color = new Color(0.85f, 0.05f, 0.09f, 0.55f);
             stripImg.raycastTarget = false;
+            accentStrips.Add(stripImg);
             return go;
         }
 
