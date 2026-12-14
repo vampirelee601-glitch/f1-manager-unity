@@ -52,6 +52,10 @@ namespace F1ManagerPrototype
         private Text radioText;
         private Text modeText;
         private RawImage minimap;
+        private CanvasScaler hudScaler;
+        private Image speedOverlay;
+        private int lastScreenWidth;
+        private int lastScreenHeight;
         private Texture2D minimapTexture;
         private Color32[] minimapBase;
 
@@ -82,8 +86,13 @@ namespace F1ManagerPrototype
         private void Awake()
         {
             Application.targetFrameRate = 60;
-            Screen.orientation = ScreenOrientation.LandscapeLeft;
+            // Do NOT force Screen.orientation: on iOS Safari WebGL that can
+            // freeze the player when the phone rotates. The HUD adapts to
+            // portrait/landscape instead (see AdaptHudToScreen).
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            QualitySettings.antiAliasing = 2;
+            QualitySettings.shadowDistance = 240f;
+            QualitySettings.shadowCascades = 2;
             SetupEnvironment();
             track = TrackBuilder.Build(transform);
             CreateRacers();
@@ -95,17 +104,26 @@ namespace F1ManagerPrototype
         {
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.62f, 0.76f, 0.90f);
-            RenderSettings.fogStartDistance = 260f;
-            RenderSettings.fogEndDistance = 900f;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.55f, 0.60f, 0.68f);
+            RenderSettings.fogColor = new Color(0.66f, 0.79f, 0.92f);
+            RenderSettings.fogStartDistance = 300f;
+            RenderSettings.fogEndDistance = 950f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.88f);
+            RenderSettings.ambientEquatorColor = new Color(0.52f, 0.56f, 0.60f);
+            RenderSettings.ambientGroundColor = new Color(0.30f, 0.36f, 0.28f);
+            RenderSettings.ambientIntensity = 1.05f;
+            // Procedural sky/ground cubemap so glossy paint has something
+            // to reflect (no reflection probe cost at runtime).
+            RenderSettings.defaultReflectionMode =
+                UnityEngine.Rendering.DefaultReflectionMode.Custom;
+            RenderSettings.customReflection = MakeSkyCubemap();
+            RenderSettings.reflectionIntensity = 1.15f;
 
             GameObject camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
             cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.45f, 0.68f, 0.92f);
+            cam.backgroundColor = new Color(0.42f, 0.66f, 0.93f);
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 1200f;
             cam.fieldOfView = 66f;
@@ -114,11 +132,46 @@ namespace F1ManagerPrototype
             GameObject sunGo = new GameObject("Sun");
             Light sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.25f;
-            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.intensity = 1.5f;
+            sun.color = new Color(1f, 0.97f, 0.90f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.75f;
-            sunGo.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+            sun.shadowStrength = 0.85f;
+            sun.shadowBias = 0.03f;
+            sun.shadowNormalBias = 0.25f;
+            sunGo.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
+        }
+
+        private static Cubemap MakeSkyCubemap()
+        {
+            const int size = 64;
+            Cubemap cube = new Cubemap(size, TextureFormat.RGB24, true);
+            Color[] pixels = new Color[size * size];
+            for (int face = 0; face < 6; face++)
+            {
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float v = y / (float)(size - 1);
+                    Color c;
+                    if (face == 2) c = new Color(0.45f, 0.68f, 0.95f);       // up
+                    else if (face == 3) c = new Color(0.22f, 0.30f, 0.20f);  // down
+                    else
+                        c = Color.Lerp(new Color(0.30f, 0.38f, 0.30f),
+                            new Color(0.55f, 0.75f, 0.96f),
+                            Mathf.Clamp01(v * 1.4f - 0.15f));
+                    // Sun glint on one side face for paint highlights.
+                    if (face == 0)
+                    {
+                        float d = Vector2.Distance(
+                            new Vector2(x, y), new Vector2(size * 0.72f, size * 0.78f));
+                        if (d < size * 0.16f) c = Color.Lerp(c, Color.white, 0.85f);
+                    }
+                    pixels[y * size + x] = c;
+                }
+                cube.SetPixels(pixels, (CubemapFace)face);
+            }
+            cube.Apply();
+            return cube;
         }
 
         private void CreateRacers()
@@ -162,6 +215,7 @@ namespace F1ManagerPrototype
 
         private void Update()
         {
+            AdaptHudToScreen();
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             raceTime += dt;
             Simulate(dt);
@@ -290,14 +344,18 @@ namespace F1ManagerPrototype
 
             if (cameraMode == CameraMode.Chase)
             {
-                Vector3 desired = heroPos - forward * 10.5f + Vector3.up * 3.1f;
+                // Low, close chase like the reference footage / F1 26:
+                // car fills the lower frame, track rushes past the edges.
+                Vector3 side = new Vector3(forward.z, 0f, -forward.x);
+                Vector3 desired = heroPos - forward * 8.4f + side * 0.7f +
+                                  Vector3.up * 2.05f;
                 cam.transform.position = Vector3.Lerp(
-                    cam.transform.position, desired, 1f - Mathf.Exp(-7f * dt));
-                Vector3 look = heroPos + forward * 16f + Vector3.up * 1.0f;
-                // Small speed shake, like the reference chase footage.
-                look += Vector3.up * Mathf.Sin(Time.time * 31f) * 0.035f * speed01;
+                    cam.transform.position, desired, 1f - Mathf.Exp(-8f * dt));
+                Vector3 look = heroPos + forward * 15f + Vector3.up * 0.75f;
+                look += Vector3.up * Mathf.Sin(Time.time * 29f) * 0.045f * speed01;
+                look += side * Mathf.Sin(Time.time * 23f) * 0.03f * speed01;
                 cam.transform.LookAt(look);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 62f + speed01 * 16f, dt * 3f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 64f + speed01 * 18f, dt * 3f);
             }
             else if (cameraMode == CameraMode.Onboard)
             {
@@ -318,7 +376,40 @@ namespace F1ManagerPrototype
                 }
                 cam.transform.position = best;
                 cam.transform.LookAt(heroPos + Vector3.up * 0.8f);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 38f, dt * 3f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 31f, dt * 3f);
+            }
+        }
+
+        // Portrait/landscape adaptation without forcing orientation.
+        // Only touches the scaler when the size actually changed, so there
+        // is no per-frame resize work or allocation.
+        private void AdaptHudToScreen()
+        {
+            if (hudScaler == null) return;
+            int w = Screen.width;
+            int h = Screen.height;
+            if (w == lastScreenWidth && h == lastScreenHeight) return;
+            lastScreenWidth = w;
+            lastScreenHeight = h;
+            float aspect = h > 0 ? w / (float)h : 1.78f;
+            // Portrait: match width so panels fit; landscape: balanced.
+            hudScaler.matchWidthOrHeight = aspect < 1f ? 0f : 0.5f;
+        }
+
+        private void ToggleFullscreen()
+        {
+            try
+            {
+                Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
+                Screen.fullScreen = !Screen.fullScreen;
+                SetRadio(Screen.fullScreen
+                    ? "全螢幕開啟（若沒反應，請點播放器右上角的放大圖示）"
+                    : "全螢幕關閉");
+            }
+            catch (System.Exception)
+            {
+                // Unsupported on some iOS Safari contexts: never freeze.
+                SetRadio("這個瀏覽器不支援全螢幕，請點播放器右上角的放大圖示");
             }
         }
 
@@ -335,10 +426,28 @@ namespace F1ManagerPrototype
             GameObject canvasGo = new GameObject("Pit Wall Canvas");
             Canvas canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            CanvasScaler scaler = canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280f, 720f);
-            scaler.matchWidthOrHeight = 0.5f;
+            hudScaler = canvasGo.AddComponent<CanvasScaler>();
+            hudScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            hudScaler.referenceResolution = new Vector2(1280f, 720f);
+            hudScaler.matchWidthOrHeight = 0.5f;
+            lastScreenWidth = 0;
+            lastScreenHeight = 0;
+
+            // Broadcast vignette + speed-edge overlay (behind the panels).
+            GameObject vigGo = new GameObject("Vignette");
+            vigGo.transform.SetParent(canvasGo.transform, false);
+            RawImage vignette = vigGo.AddComponent<RawImage>();
+            vignette.texture = VignetteTexture();
+            vignette.raycastTarget = false;
+            Stretch(vignette.rectTransform, 0f);
+
+            GameObject speedGo = new GameObject("Speed Overlay");
+            speedGo.transform.SetParent(canvasGo.transform, false);
+            speedOverlay = speedGo.AddComponent<Image>();
+            speedOverlay.sprite = SpeedLinesSprite();
+            speedOverlay.color = new Color(1f, 1f, 1f, 0f);
+            speedOverlay.raycastTarget = false;
+            Stretch(speedOverlay.rectTransform, 0f);
             canvasGo.AddComponent<GraphicRaycaster>();
             if (FindObjectOfType<EventSystem>() == null)
             {
@@ -349,14 +458,14 @@ namespace F1ManagerPrototype
 
             // Timing tower (left).
             GameObject tower = Panel(canvasGo.transform, new Vector2(0f, 1f),
-                new Vector2(14f, -14f), new Vector2(215f, 330f));
+                new Vector2(14f, -14f), new Vector2(205f, 360f));
             timingText = Label(tower.transform, "", 17, TextAnchor.UpperLeft);
             Stretch(timingText.rectTransform, 10f);
 
             // Hero / speed block (bottom right, like the reference video).
             GameObject heroPanel = Panel(canvasGo.transform, new Vector2(1f, 0f),
-                new Vector2(-14f, 14f), new Vector2(250f, 118f));
-            heroText = Label(heroPanel.transform, "", 24, TextAnchor.MiddleRight);
+                new Vector2(-14f, 14f), new Vector2(268f, 124f));
+            heroText = Label(heroPanel.transform, "", 27, TextAnchor.MiddleRight);
             Stretch(heroText.rectTransform, 10f);
 
             // Minimap (bottom left).
@@ -426,6 +535,24 @@ namespace F1ManagerPrototype
                 SetRadio("鏡頭：" + CameraName());
             });
 
+            // Fullscreen toggle (top right, user-gesture driven, guarded).
+            GameObject fsGo = new GameObject("Fullscreen Button");
+            fsGo.transform.SetParent(canvasGo.transform, false);
+            RectTransform fsRt = fsGo.AddComponent<RectTransform>();
+            fsRt.anchorMin = new Vector2(1f, 1f);
+            fsRt.anchorMax = new Vector2(1f, 1f);
+            fsRt.pivot = new Vector2(1f, 1f);
+            fsRt.anchoredPosition = new Vector2(-14f, -14f);
+            fsRt.sizeDelta = new Vector2(128f, 46f);
+            Image fsImg = fsGo.AddComponent<Image>();
+            fsImg.color = new Color(0.05f, 0.07f, 0.12f, 0.88f);
+            Button fsButton = fsGo.AddComponent<Button>();
+            fsButton.targetGraphic = fsImg;
+            fsButton.onClick.AddListener(ToggleFullscreen);
+            Text fsText = Label(fsGo.transform, "⛶ 全螢幕", 19, TextAnchor.MiddleCenter);
+            fsText.fontStyle = FontStyle.Bold;
+            Stretch(fsText.rectTransform, 2f);
+
             GameObject modePanel = Panel(canvasGo.transform, new Vector2(0.5f, 0f),
                 new Vector2(0f, 84f), new Vector2(420f, 34f));
             modeText = Label(modePanel.transform, "", 17, TextAnchor.MiddleCenter);
@@ -478,8 +605,14 @@ namespace F1ManagerPrototype
 
             Racer hero = Hero();
             int gear = Mathf.Clamp(1 + Mathf.FloorToInt(hero.SpeedKmh / 42f), 1, 8);
-            heroText.text = "P" + hero.Position + "  " + hero.Code + "\n" +
-                            gear + " 檔   " + Mathf.RoundToInt(hero.SpeedKmh) + " KM/H";
+            heroText.text = "P" + hero.Position + "  " + hero.Code +
+                            "   LAP " + LapOf(hero) + "/" + TotalLaps + "\n" +
+                            gear + " 檔    " + Mathf.RoundToInt(hero.SpeedKmh) + " KM/H";
+            if (speedOverlay != null)
+            {
+                float a = Mathf.Clamp01((hero.SpeedKmh - 190f) / 130f) * 0.55f;
+                speedOverlay.color = new Color(1f, 1f, 1f, a);
+            }
 
             string pace = paceMode == PaceMode.Attack ? "進攻"
                 : paceMode == PaceMode.SaveTyres ? "保胎" : "平衡";
@@ -556,6 +689,57 @@ namespace F1ManagerPrototype
             minimapTexture.Apply(false);
         }
 
+        private static Texture2D VignetteTexture()
+        {
+            const int w = 256;
+            const int h = 144;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float dx = (x / (float)w - 0.5f) * 2f;
+                float dy = (y / (float)h - 0.5f) * 2f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01((d - 0.72f) / 0.62f) * 0.42f;
+                tex.SetPixel(x, y, new Color(0f, 0f, 0.02f, a));
+            }
+            tex.Apply();
+            return tex;
+        }
+
+        private static Sprite SpeedLinesSprite()
+        {
+            const int w = 256;
+            const int h = 144;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            System.Random rng = new System.Random(42);
+            float[] lineY = new float[46];
+            float[] lineLen = new float[46];
+            for (int i = 0; i < lineY.Length; i++)
+            {
+                lineY[i] = (float)rng.NextDouble() * h;
+                lineLen[i] = 24f + (float)rng.NextDouble() * 70f;
+            }
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float edge = Mathf.Clamp01((Mathf.Abs(x / (float)w - 0.5f) - 0.30f) / 0.20f);
+                float a = 0f;
+                if (edge > 0f)
+                {
+                    for (int i = 0; i < lineY.Length; i++)
+                    {
+                        float fromEdge = x < w / 2 ? x : w - x;
+                        if (Mathf.Abs(y - lineY[i]) < 1.2f && fromEdge < lineLen[i])
+                            a = Mathf.Max(a, edge * (1f - fromEdge / lineLen[i]) * 0.8f);
+                    }
+                }
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f));
+        }
+
         // ---------------- UI helpers ----------------
 
         private GameObject Panel(Transform parent, Vector2 anchor,
@@ -570,7 +754,18 @@ namespace F1ManagerPrototype
             rt.anchoredPosition = anchoredPos;
             rt.sizeDelta = size;
             Image img = go.AddComponent<Image>();
-            img.color = new Color(0.03f, 0.05f, 0.09f, 0.72f);
+            img.color = new Color(0.03f, 0.05f, 0.09f, 0.78f);
+            GameObject strip = new GameObject("Accent Strip");
+            strip.transform.SetParent(go.transform, false);
+            RectTransform stripRt = strip.AddComponent<RectTransform>();
+            stripRt.anchorMin = new Vector2(0f, 1f);
+            stripRt.anchorMax = new Vector2(1f, 1f);
+            stripRt.pivot = new Vector2(0.5f, 1f);
+            stripRt.anchoredPosition = Vector2.zero;
+            stripRt.sizeDelta = new Vector2(0f, 5f);
+            Image stripImg = strip.AddComponent<Image>();
+            stripImg.color = new Color(0.85f, 0.05f, 0.09f, 0.95f);
+            stripImg.raycastTarget = false;
             return go;
         }
 

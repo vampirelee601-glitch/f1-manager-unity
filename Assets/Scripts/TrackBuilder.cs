@@ -68,13 +68,16 @@ namespace F1ManagerPrototype
             BuildGround(parent);
             // Runoff, then asphalt, then kerbs on both edges.
             Ribbon(parent, centerline, -13f, 13f, 0.01f,
-                MaterialWithTexture(RunoffTexture(), 6f));
+                MaterialWithTexture(RunoffTexture(), 3f, 3f));
             Ribbon(parent, centerline, -7f, 7f, 0.03f,
-                MaterialWithTexture(AsphaltTexture(), 10f));
+                MaterialWithTexture(AsphaltTexture(), 1f, 1f, 0.42f));
             Ribbon(parent, centerline, -8.1f, -7f, 0.045f,
-                MaterialWithTexture(KerbTexture(), 14f));
+                MaterialWithTexture(KerbTexture(), 1f, 6f));
             Ribbon(parent, centerline, 7f, 8.1f, 0.045f,
-                MaterialWithTexture(KerbTexture(), 14f));
+                MaterialWithTexture(KerbTexture(), 1f, 6f));
+            // Dark rubbered-in racing line through the middle.
+            Ribbon(parent, centerline, -2.6f, 2.6f, 0.038f,
+                MaterialWithTexture(RacingLineTexture(), 1f, 1f, 0.5f));
             // White edge lines.
             Ribbon(parent, centerline, -7.15f, -6.85f, 0.05f, Flat(Color.white));
             Ribbon(parent, centerline, 6.85f, 7.15f, 0.05f, Flat(Color.white));
@@ -84,11 +87,12 @@ namespace F1ManagerPrototype
 
             data.BroadcastSpots = new[]
             {
-                new Vector3(40f, 14f, -42f),
-                new Vector3(215f, 16f, 62f),
-                new Vector3(120f, 18f, 185f),
-                new Vector3(-78f, 15f, 90f),
-                new Vector3(-55f, 13f, -35f)
+                new Vector3(40f, 7f, -34f),
+                new Vector3(228f, 8f, 62f),
+                new Vector3(120f, 9f, 182f),
+                new Vector3(-72f, 8f, 92f),
+                new Vector3(-52f, 6.5f, -30f),
+                new Vector3(185f, 7f, -24f)
             };
             return data;
         }
@@ -187,7 +191,7 @@ namespace F1ManagerPrototype
             ground.transform.SetParent(parent, false);
             ground.transform.position = new Vector3(80f, -0.05f, 75f);
             ground.transform.localScale = new Vector3(90f, 1f, 70f);
-            Material mat = MaterialWithTexture(GrassTexture(), 90f);
+            Material mat = MaterialWithTexture(GrassTexture(), 70f, 70f, 0.08f);
             ground.GetComponent<MeshRenderer>().sharedMaterial = mat;
             Object.Destroy(ground.GetComponent<Collider>());
         }
@@ -202,12 +206,47 @@ namespace F1ManagerPrototype
             // Pit building with glass facade and roof.
             GameObject pit = Box(parent, "Pit Building",
                 new Vector3(25f, 7f, 30f), new Vector3(130f, 14f, 16f), 0f,
-                MaterialWithTexture(PitTexture(), 1f));
+                MaterialWithTexture(PitTexture(), 4f, 1f, 0.6f));
             Box(parent, "Pit Roof", new Vector3(25f, 15f, 30f),
                 new Vector3(136f, 1.2f, 20f), 0f, Flat(new Color(0.16f, 0.18f, 0.22f)));
             Box(parent, "Pit Wall", new Vector3(25f, 0.6f, 18f),
                 new Vector3(130f, 1.2f, 0.6f), 0f, Flat(Color.white));
             if (pit == null) return;
+            // Garage doors, balcony rail and signage band on the pit facade.
+            for (int i = 0; i < 11; i++)
+            {
+                float gx = -32f + i * 11.4f;
+                Box(parent, "Garage Door", new Vector3(gx, 2.4f, 21.7f),
+                    new Vector3(9f, 4.8f, 0.35f), 0f,
+                    Flat(i % 2 == 0 ? new Color(0.10f, 0.11f, 0.14f)
+                                     : new Color(0.55f, 0.06f, 0.08f)));
+                Box(parent, "Garage Sign", new Vector3(gx, 5.6f, 21.7f),
+                    new Vector3(9f, 1.1f, 0.35f), 0f, Flat(Color.white));
+            }
+            Box(parent, "Pit Balcony", new Vector3(25f, 9.2f, 20.8f),
+                new Vector3(132f, 0.5f, 3.2f), 0f, Flat(new Color(0.20f, 0.22f, 0.27f)));
+            Box(parent, "Pit Signage", new Vector3(25f, 13.2f, 21.8f),
+                new Vector3(90f, 2.2f, 0.4f), 0f,
+                MaterialWithTexture(BillboardTexture(new Color(0.06f, 0.06f, 0.10f)), 3f, 1f));
+            // Roof plant boxes.
+            for (int i = 0; i < 6; i++)
+                Box(parent, "Roof Unit", new Vector3(-25f + i * 20f, 16.2f, 32f),
+                    new Vector3(7f, 1.4f, 6f), 0f, Flat(new Color(0.55f, 0.58f, 0.62f)));
+            // Armco barriers + red/white blocks along the straight.
+            for (int i = 0; i < 16; i++)
+            {
+                float bx = -55f + i * 14f;
+                Box(parent, "Armco", new Vector3(bx, 0.75f, -11.6f),
+                    new Vector3(13.6f, 0.55f, 0.25f), 0f,
+                    Flat(new Color(0.78f, 0.80f, 0.84f)));
+                Box(parent, "Barrier Block", new Vector3(bx, 0.45f, 12.6f),
+                    new Vector3(6f, 0.9f, 0.8f), 0f,
+                    Flat(i % 2 == 0 ? new Color(0.85f, 0.08f, 0.08f) : Color.white));
+            }
+            // Chequered start line.
+            Box(parent, "Start Line", new Vector3(0f, 0.07f, 0f),
+                new Vector3(2.2f, 0.04f, 14f), 0f,
+                MaterialWithTexture(CheckerTexture(), 1f, 6f));
 
             // Catch fencing along the main straight.
             Fence(parent, new Vector3(-60f, 0f, -13f), new Vector3(170f, 0f, -8f));
@@ -243,6 +282,11 @@ namespace F1ManagerPrototype
                 new Vector3(0.5f, 8f, 0.5f), 0f, Flat(Color.gray));
             Box(parent, "Gantry Beam", new Vector3(0f, 8f, 0f),
                 new Vector3(0.6f, 0.8f, 19f), 0f, Flat(new Color(0.1f, 0.1f, 0.12f)));
+            Box(parent, "Light Housing", new Vector3(-0.45f, 7.2f, 0f),
+                new Vector3(0.5f, 1.1f, 8.6f), 0f, Flat(new Color(0.05f, 0.05f, 0.07f)));
+            Box(parent, "Gantry Sign", new Vector3(0f, 9.0f, 0f),
+                new Vector3(0.5f, 1.5f, 15f), 0f,
+                MaterialWithTexture(BillboardTexture(new Color(0.06f, 0.06f, 0.10f)), 2f, 1f));
             for (int i = 0; i < 5; i++)
             {
                 GameObject lamp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -250,7 +294,7 @@ namespace F1ManagerPrototype
                 lamp.transform.SetParent(parent, false);
                 lamp.transform.position = new Vector3(-0.5f, 7.2f, -3.2f + i * 1.6f);
                 lamp.transform.localScale = Vector3.one * 0.55f;
-                Material lampMat = Flat(new Color(0.9f, 0.05f, 0.05f));
+                Material lampMat = Flat(new Color(0.9f, 0.05f, 0.05f), "StandardEmission");
                 lampMat.EnableKeyword("_EMISSION");
                 lampMat.SetColor("_EmissionColor", new Color(0.8f, 0.02f, 0.02f));
                 lamp.GetComponent<MeshRenderer>().sharedMaterial = lampMat;
@@ -272,7 +316,7 @@ namespace F1ManagerPrototype
 
             // Trees scattered away from the ribbon.
             Random.InitState(20261214);
-            for (int i = 0; i < 90; i++)
+            for (int i = 0; i < 70; i++)
             {
                 Vector3 pos;
                 Vector3 tangent;
@@ -280,6 +324,34 @@ namespace F1ManagerPrototype
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
                 float offset = Random.Range(28f, 85f) * (Random.value > 0.5f ? 1f : -1f);
                 Tree(parent, pos + side * offset, Random.Range(0.8f, 1.5f));
+            }
+
+            // Clouds: flattened white clusters high above the circuit.
+            for (int i = 0; i < 14; i++)
+            {
+                GameObject cloud = new GameObject("Cloud");
+                cloud.transform.SetParent(parent, false);
+                cloud.transform.position = new Vector3(
+                    Random.Range(-260f, 420f), Random.Range(95f, 150f),
+                    Random.Range(-220f, 380f));
+                int puffs = Random.Range(3, 6);
+                for (int j = 0; j < puffs; j++)
+                {
+                    GameObject puff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    puff.name = "Cloud Puff";
+                    puff.transform.SetParent(cloud.transform, false);
+                    puff.transform.localPosition = new Vector3(
+                        j * Random.Range(9f, 15f), Random.Range(-1.5f, 1.5f),
+                        Random.Range(-5f, 5f));
+                    puff.transform.localScale = new Vector3(
+                        Random.Range(20f, 34f), Random.Range(4.5f, 7f),
+                        Random.Range(12f, 20f));
+                    puff.GetComponent<MeshRenderer>().sharedMaterial =
+                        Flat(new Color(0.98f, 0.99f, 1.0f));
+                    puff.GetComponent<MeshRenderer>().shadowCastingMode =
+                        UnityEngine.Rendering.ShadowCastingMode.Off;
+                    Object.Destroy(puff.GetComponent<Collider>());
+                }
             }
 
             // Distant hills.
@@ -293,7 +365,8 @@ namespace F1ManagerPrototype
                     80f + Mathf.Cos(angle) * 430f, -28f, 75f + Mathf.Sin(angle) * 360f);
                 hill.transform.localScale = new Vector3(260f, 70f, 180f);
                 hill.GetComponent<MeshRenderer>().sharedMaterial =
-                    Flat(new Color(0.25f, 0.45f, 0.30f));
+                    Flat(i % 2 == 0 ? new Color(0.24f, 0.44f, 0.30f)
+                                    : new Color(0.30f, 0.50f, 0.34f));
                 Object.Destroy(hill.GetComponent<Collider>());
             }
         }
@@ -305,20 +378,57 @@ namespace F1ManagerPrototype
             root.transform.position = pos;
             root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
 
-            // Sloped crowd bank.
-            GameObject bank = Box(root.transform, "Crowd Bank",
-                new Vector3(0f, 6f, 0f), new Vector3(width, 12f, 14f), 0f,
-                MaterialWithTexture(CrowdTexture(), 1f));
-            bank.transform.localRotation = Quaternion.Euler(-18f, 0f, 0f);
-            Box(root.transform, "Grandstand Base", new Vector3(0f, 2f, 3f),
-                new Vector3(width, 4f, 10f), 0f, Flat(new Color(0.72f, 0.74f, 0.78f)));
-            Box(root.transform, "Grandstand Roof", new Vector3(0f, 15.5f, -1f),
-                new Vector3(width + 6f, 0.7f, 20f), 0f, Flat(new Color(0.92f, 0.93f, 0.95f)));
-            for (int i = 0; i < 5; i++)
+            // Three sloped crowd tiers with aisle texture.
+            for (int tier = 0; tier < 3; tier++)
             {
-                float x = -width / 2f + i * width / 4f;
-                Box(root.transform, "Roof Post", new Vector3(x, 8f, -8f),
-                    new Vector3(0.6f, 16f, 0.6f), 0f, Flat(Color.gray));
+                GameObject bank = Box(root.transform, "Crowd Tier",
+                    new Vector3(0f, 3.2f + tier * 3.4f, 4.5f - tier * 4.2f),
+                    new Vector3(width, 4.6f, 7.5f), 0f,
+                    MaterialWithTexture(CrowdTexture(), width / 26f, 1.4f));
+                bank.transform.localRotation = Quaternion.Euler(-24f, 0f, 0f);
+                Box(root.transform, "Tier Fascia",
+                    new Vector3(0f, 1.6f + tier * 3.4f, 7.6f - tier * 4.2f),
+                    new Vector3(width, 1.0f, 0.4f), 0f,
+                    Flat(tier == 1 ? new Color(0.80f, 0.06f, 0.09f)
+                                   : new Color(0.14f, 0.16f, 0.22f)));
+            }
+            Box(root.transform, "Grandstand Base", new Vector3(0f, 1.4f, 5f),
+                new Vector3(width, 2.8f, 12f), 0f, Flat(new Color(0.66f, 0.68f, 0.73f)));
+            // Side walls.
+            Box(root.transform, "Stand Side L", new Vector3(-width / 2f, 6f, 0f),
+                new Vector3(0.8f, 12f, 16f), 0f, Flat(new Color(0.58f, 0.60f, 0.66f)));
+            Box(root.transform, "Stand Side R", new Vector3(width / 2f, 6f, 0f),
+                new Vector3(0.8f, 12f, 16f), 0f, Flat(new Color(0.58f, 0.60f, 0.66f)));
+            // Sloped roof with signage fascia and support columns.
+            GameObject roof = Box(root.transform, "Grandstand Roof",
+                new Vector3(0f, 15.2f, -0.5f), new Vector3(width + 7f, 0.6f, 21f), 0f,
+                Flat(new Color(0.93f, 0.94f, 0.96f)));
+            roof.transform.localRotation = Quaternion.Euler(7f, 0f, 0f);
+            Box(root.transform, "Roof Fascia", new Vector3(0f, 14.1f, 9.2f),
+                new Vector3(width + 7f, 1.7f, 0.5f), 0f,
+                MaterialWithTexture(BillboardTexture(new Color(0.80f, 0.06f, 0.09f)), 4f, 1f));
+            int posts = Mathf.Max(3, Mathf.RoundToInt(width / 18f));
+            for (int i = 0; i <= posts; i++)
+            {
+                float x = -width / 2f + i * width / posts;
+                Box(root.transform, "Roof Post", new Vector3(x, 7.5f, -8.5f),
+                    new Vector3(0.55f, 15f, 0.55f), 0f, Flat(new Color(0.35f, 0.37f, 0.42f)));
+            }
+            // Flags along the roof line.
+            Color[] flagColors =
+            {
+                new Color(0.85f, 0.08f, 0.10f), Color.white,
+                new Color(0.08f, 0.30f, 0.85f), new Color(0.95f, 0.75f, 0.08f)
+            };
+            int flags = Mathf.RoundToInt(width / 14f);
+            for (int i = 0; i < flags; i++)
+            {
+                float x = -width / 2f + 6f + i * 14f;
+                Box(root.transform, "Flag Pole", new Vector3(x, 17.4f, -6f),
+                    new Vector3(0.09f, 4.4f, 0.09f), 0f, Flat(Color.gray));
+                Box(root.transform, "Flag", new Vector3(x + 1.1f, 18.9f, -6f),
+                    new Vector3(2.2f, 1.3f, 0.06f), 0f,
+                    Flat(flagColors[i % flagColors.Length]));
             }
         }
 
@@ -330,7 +440,10 @@ namespace F1ManagerPrototype
             GameObject mesh = Box(parent, "Catch Fence",
                 mid + Vector3.up * 2.2f, new Vector3(0.08f, 4.4f, length), yaw, null);
             Material mat = NewStandardMaterial("StandardTransparent");
-            mat.color = new Color(0.75f, 0.80f, 0.85f, 0.28f);
+            mat.mainTexture = FenceTexture();
+            mat.mainTextureScale = new Vector2(length * 0.55f, 2.2f);
+            mat.color = new Color(0.85f, 0.90f, 0.95f, 0.85f);
+            mat.SetFloat("_Cull", 0f);
             mat.SetFloat("_Mode", 3f);
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
@@ -354,10 +467,11 @@ namespace F1ManagerPrototype
             root.transform.SetParent(parent, false);
             root.transform.position = pos;
             root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-            Box(root.transform, "Board", new Vector3(0f, 2.2f, 0f),
-                new Vector3(16f, 3.2f, 0.3f), 0f, Flat(color));
-            Box(root.transform, "Board Stripe", new Vector3(0f, 2.2f, -0.2f),
-                new Vector3(11f, 0.8f, 0.1f), 0f, Flat(Color.white));
+            Box(root.transform, "Board", new Vector3(0f, 2.4f, 0f),
+                new Vector3(16f, 3.6f, 0.3f), 0f,
+                MaterialWithTexture(BillboardTexture(color), 1f, 1f, 0.55f));
+            Box(root.transform, "Board Frame", new Vector3(0f, 4.35f, 0f),
+                new Vector3(16.4f, 0.28f, 0.42f), 0f, Flat(new Color(0.10f, 0.11f, 0.14f)));
             Box(root.transform, "Board Leg L", new Vector3(-6f, 0.6f, 0f),
                 new Vector3(0.3f, 1.2f, 0.3f), 0f, Flat(Color.gray));
             Box(root.transform, "Board Leg R", new Vector3(6f, 0.6f, 0f),
@@ -390,16 +504,25 @@ namespace F1ManagerPrototype
                 Flat(new Color(0.32f, 0.22f, 0.14f));
             Object.Destroy(trunk.GetComponent<Collider>());
 
-            for (int i = 0; i < 3; i++)
+            Color[] greens =
+            {
+                new Color(0.10f, 0.34f, 0.14f), new Color(0.15f, 0.42f, 0.17f),
+                new Color(0.20f, 0.48f, 0.20f), new Color(0.08f, 0.28f, 0.16f)
+            };
+            for (int i = 0; i < 4; i++)
             {
                 GameObject canopy = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 canopy.name = "Tree Canopy";
                 canopy.transform.SetParent(parent, false);
                 canopy.transform.position = pos + new Vector3(
-                    Random.Range(-1f, 1f), (4.6f + i * 1.1f) * scale, Random.Range(-1f, 1f));
-                canopy.transform.localScale = Vector3.one * (3.6f - i * 0.7f) * scale;
+                    Random.Range(-1.4f, 1.4f), (4.2f + i * 1.05f) * scale,
+                    Random.Range(-1.4f, 1.4f));
+                float w = (3.9f - i * 0.65f) * scale;
+                canopy.transform.localScale = new Vector3(
+                    w * Random.Range(0.85f, 1.15f), w * 0.78f,
+                    w * Random.Range(0.85f, 1.15f));
                 canopy.GetComponent<MeshRenderer>().sharedMaterial =
-                    Flat(new Color(0.13f, 0.38f, 0.16f));
+                    Flat(greens[Random.Range(0, greens.Length)]);
                 Object.Destroy(canopy.GetComponent<Collider>());
             }
         }
@@ -439,12 +562,14 @@ namespace F1ManagerPrototype
             return mat;
         }
 
-        private static Material MaterialWithTexture(Texture2D texture, float tiling)
+        private static Material MaterialWithTexture(Texture2D texture,
+            float scaleX, float scaleY, float glossiness = 0.25f)
         {
             Material mat = NewStandardMaterial();
             mat.mainTexture = texture;
-            mat.mainTextureScale = new Vector2(tiling, tiling);
-            mat.SetFloat("_Glossiness", 0.25f);
+            mat.mainTextureScale = new Vector2(scaleX, scaleY);
+            mat.SetFloat("_Glossiness", glossiness);
+            mat.SetFloat("_Metallic", 0.02f);
             return mat;
         }
 
@@ -465,68 +590,203 @@ namespace F1ManagerPrototype
         private static Texture2D AsphaltTexture()
         {
             Random.InitState(7);
-            float[,] noise = new float[128, 128];
-            for (int y = 0; y < 128; y++)
-            for (int x = 0; x < 128; x++)
+            const int s = 256;
+            float[,] noise = new float[s, s];
+            for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
                 noise[x, y] = Random.value;
-            return MakeTexture(128, (x, y) =>
+            return MakeTexture(s, (x, y) =>
             {
-                float v = 0.16f + noise[x, y] * 0.10f;
-                return new Color(v, v, v + 0.015f);
+                float n = noise[x, y] * 0.6f +
+                          noise[(x / 4) * 4 % s, (y / 4) * 4 % s] * 0.4f;
+                float v = 0.13f + n * 0.11f;
+                // Aggregate speckle.
+                if (noise[(x + 97) % s, (y + 53) % s] > 0.93f) v += 0.10f;
+                // Faint patch seams.
+                if (y % 128 < 2) v *= 0.8f;
+                return new Color(v, v, v + 0.018f);
+            });
+        }
+
+        private static Texture2D RacingLineTexture()
+        {
+            Random.InitState(31);
+            const int s = 256;
+            return MakeTexture(s, (x, y) =>
+            {
+                float u = x / (float)s;
+                float band = Mathf.Exp(-Mathf.Pow((u - 0.5f) / 0.30f, 2f));
+                float streak = 0.85f + 0.15f * Mathf.Sin(y * 0.35f + x * 0.05f);
+                float v = (0.20f - band * 0.075f) * streak +
+                          Random.value * 0.025f;
+                return new Color(v, v, v + 0.012f);
             });
         }
 
         private static Texture2D GrassTexture()
         {
             Random.InitState(11);
-            return MakeTexture(128, (x, y) =>
+            const int s = 256;
+            float[,] noise = new float[s, s];
+            for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
+                noise[x, y] = Random.value;
+            return MakeTexture(s, (x, y) =>
             {
-                float v = Random.value * 0.12f;
-                return new Color(0.16f + v, 0.42f + v, 0.18f + v);
+                // Mowing stripes plus noise variation.
+                float stripe = (x / 32) % 2 == 0 ? 0.045f : 0f;
+                float v = noise[x, y] * 0.09f + stripe;
+                return new Color(0.13f + v * 0.6f, 0.38f + v, 0.15f + v * 0.6f);
             });
         }
 
         private static Texture2D RunoffTexture()
         {
-            return MakeTexture(64, (x, y) =>
-                (x / 16) % 2 == 0
-                    ? new Color(0.20f, 0.45f, 0.55f)
-                    : new Color(0.75f, 0.78f, 0.80f));
+            return MakeTexture(128, (x, y) =>
+            {
+                bool blue = ((x / 32) + (y / 32)) % 2 == 0;
+                float v = ((x * 3 + y * 7) % 13) / 13f * 0.05f;
+                return blue
+                    ? new Color(0.13f + v, 0.42f + v, 0.62f + v)
+                    : new Color(0.78f + v, 0.80f + v, 0.82f + v);
+            });
         }
 
         private static Texture2D KerbTexture()
         {
-            return MakeTexture(64, (x, y) =>
-                (y / 16) % 2 == 0
-                    ? new Color(0.85f, 0.08f, 0.08f)
-                    : Color.white);
+            return MakeTexture(128, (x, y) =>
+            {
+                bool red = ((y + x / 2) / 32) % 2 == 0;
+                float wear = ((x * 5 + y * 11) % 19) / 19f * 0.08f;
+                return red
+                    ? new Color(0.82f - wear, 0.07f, 0.08f)
+                    : new Color(0.94f - wear, 0.94f - wear, 0.95f - wear);
+            });
         }
+
+        private static Texture2D CheckerTexture()
+        {
+            return MakeTexture(64, (x, y) =>
+                ((x / 16) + (y / 16)) % 2 == 0 ? Color.black : Color.white);
+        }
+
+        private static Texture2D crowdTexture;
 
         private static Texture2D CrowdTexture()
         {
+            if (crowdTexture != null) return crowdTexture;
             Random.InitState(23);
+            const int s = 256;
+            Color[,] dots = new Color[s / 4, s / 4];
             Color[] palette =
             {
-                Color.white, new Color(0.9f, 0.2f, 0.2f), new Color(0.2f, 0.4f, 0.9f),
-                new Color(0.95f, 0.8f, 0.2f), new Color(0.15f, 0.15f, 0.18f),
-                new Color(0.95f, 0.75f, 0.6f)
+                Color.white, new Color(0.88f, 0.18f, 0.20f),
+                new Color(0.16f, 0.36f, 0.88f), new Color(0.95f, 0.78f, 0.18f),
+                new Color(0.14f, 0.14f, 0.18f), new Color(0.94f, 0.72f, 0.58f),
+                new Color(0.20f, 0.65f, 0.40f), new Color(0.95f, 0.50f, 0.12f)
             };
-            return MakeTexture(256, (x, y) =>
+            for (int y = 0; y < s / 4; y++)
+            for (int x = 0; x < s / 4; x++)
+                dots[x, y] = palette[Random.Range(0, palette.Length)];
+            crowdTexture = MakeTexture(s, (x, y) =>
             {
-                if (y % 16 < 2) return new Color(0.35f, 0.37f, 0.42f);
-                return palette[Random.Range(0, palette.Length)];
+                // Seat rows, stair aisles and a horizontal walkway.
+                if (y % 64 < 7) return new Color(0.42f, 0.45f, 0.52f);
+                if (x % 64 < 8) return new Color(0.36f, 0.39f, 0.46f);
+                if (y % 16 < 2) return new Color(0.30f, 0.32f, 0.38f);
+                Color c = dots[x / 4, y / 4];
+                float shade = 0.82f + (y % 16) / 16f * 0.18f;
+                return c * shade;
             });
+            return crowdTexture;
         }
 
         private static Texture2D PitTexture()
         {
-            return MakeTexture(256, (x, y) =>
+            const int s = 256;
+            return MakeTexture(s, (x, y) =>
             {
-                bool window = (x % 32 > 3) && (y % 42 > 6) && y > 70;
-                if (window) return new Color(0.35f, 0.62f, 0.85f);
-                if (y < 46) return new Color(0.88f, 0.89f, 0.91f);
-                return new Color(0.62f, 0.65f, 0.70f);
+                // Glass curtain wall with mullions and sky reflection.
+                if (y > 118)
+                {
+                    if (x % 32 < 3 || y % 34 < 3)
+                        return new Color(0.16f, 0.18f, 0.22f);
+                    float refl = 0.5f + 0.5f * Mathf.Sin((x + y) * 0.045f);
+                    return new Color(0.30f + refl * 0.22f, 0.52f + refl * 0.20f,
+                        0.78f + refl * 0.14f);
+                }
+                if (y > 104) return new Color(0.80f, 0.06f, 0.09f);
+                if (y > 62)
+                {
+                    if (x % 42 < 3) return new Color(0.45f, 0.48f, 0.54f);
+                    return new Color(0.86f, 0.88f, 0.91f);
+                }
+                return new Color(0.58f, 0.61f, 0.67f);
             });
+        }
+
+        // Sponsor-board graphics: bold colour field, logo block and
+        // text-like bars. Original artwork, no real brand logos.
+        private static readonly Dictionary<Color, Texture2D> BillboardCache =
+            new Dictionary<Color, Texture2D>();
+
+        private static Texture2D BillboardTexture(Color baseColor)
+        {
+            Texture2D cached;
+            if (BillboardCache.TryGetValue(baseColor, out cached)) return cached;
+            const int w = 256;
+            const int h = 128;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, true);
+            Color light = Color.Lerp(baseColor, Color.white, 0.75f);
+            Color dark = Color.Lerp(baseColor, Color.black, 0.45f);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Color c = baseColor;
+                float diag = (x - y * 0.8f) / w;
+                if (diag > 0.72f) c = dark;
+                else if (diag > 0.66f) c = light;
+                // Logo block.
+                if (x > 18 && x < 66 && y > 34 && y < 94)
+                {
+                    c = Color.white;
+                    if (x > 28 && x < 56 && y > 48 && y < 80 &&
+                        ((x - 28) / 9) % 2 == 0)
+                        c = baseColor;
+                }
+                // Headline text bars.
+                if (y > 44 && y < 66 && x > 82 && x < 228 && ((x - 82) / 13) % 2 == 0)
+                    c = Color.white;
+                if (y > 76 && y < 90 && x > 82 && x < 190 && ((x - 82) / 9) % 2 == 0)
+                    c = light;
+                tex.SetPixel(x, y, c);
+            }
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.Apply();
+            BillboardCache[baseColor] = tex;
+            return tex;
+        }
+
+        private static Texture2D fenceTexture;
+
+        private static Texture2D FenceTexture()
+        {
+            if (fenceTexture != null) return fenceTexture;
+            const int s = 128;
+            fenceTexture = new Texture2D(s, s, TextureFormat.RGBA32, true);
+            for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
+            {
+                bool wire = (x % 16 < 2) || (y % 16 < 2) ||
+                            ((x + y) % 32 < 2) || ((x - y + s) % 32 < 2);
+                fenceTexture.SetPixel(x, y, wire
+                    ? new Color(0.82f, 0.86f, 0.90f, 0.95f)
+                    : new Color(0.82f, 0.86f, 0.90f, 0.04f));
+            }
+            fenceTexture.wrapMode = TextureWrapMode.Repeat;
+            fenceTexture.Apply();
+            return fenceTexture;
         }
     }
 }
