@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -78,6 +79,9 @@ namespace F1ManagerPrototype
         private Vector3 broadcastLook;
         private bool broadcastInit;
         private GridLayoutGroup orderGrid;
+        private RectTransform fullscreenRt;
+        private Text fullscreenText;
+        private readonly List<Text> orderButtonTexts = new List<Text>();
 
         private static readonly string[] TeamNames =
         {
@@ -121,7 +125,7 @@ namespace F1ManagerPrototype
             track = TrackBuilder.Build(transform);
             CreateRacers();
             BuildHud();
-            SetRadio("工程師：歡迎來到鈴鹿。兩位車手都準備好了，聽你指揮。");
+            SetRadio("Tap FULLSCREEN, or Copy link below the player and open it in Safari, then rotate to landscape.");
         }
 
         private void SetupEnvironment()
@@ -129,12 +133,12 @@ namespace F1ManagerPrototype
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             // Golden hour: warm haze swallowing the far end of the circuit.
-            RenderSettings.fogColor = new Color(0.93f, 0.76f, 0.57f);
-            RenderSettings.fogStartDistance = 170f;
-            RenderSettings.fogEndDistance = 780f;
+            RenderSettings.fogColor = new Color(0.92f, 0.82f, 0.68f);
+            RenderSettings.fogStartDistance = 200f;
+            RenderSettings.fogEndDistance = 1150f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.88f, 0.72f, 0.58f);
-            RenderSettings.ambientEquatorColor = new Color(0.72f, 0.60f, 0.50f);
+            RenderSettings.ambientSkyColor = new Color(0.72f, 0.80f, 0.92f);
+            RenderSettings.ambientEquatorColor = new Color(0.85f, 0.78f, 0.68f);
             RenderSettings.ambientGroundColor = new Color(0.36f, 0.32f, 0.24f);
             RenderSettings.ambientIntensity = 0.95f;
             // Procedural sky/ground cubemap so glossy paint has something
@@ -148,7 +152,7 @@ namespace F1ManagerPrototype
             camGo.tag = "MainCamera";
             cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.97f, 0.81f, 0.60f);
+            cam.backgroundColor = new Color(0.78f, 0.85f, 0.92f);
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 1200f;
             cam.fieldOfView = 66f;
@@ -157,8 +161,8 @@ namespace F1ManagerPrototype
             GameObject sunGo = new GameObject("Sun");
             Light sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.95f;
-            sun.color = new Color(1f, 0.72f, 0.44f);
+            sun.intensity = 1.85f;
+            sun.color = new Color(1f, 0.82f, 0.62f);
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 0.92f;
             sun.shadowBias = 0.03f;
@@ -166,6 +170,56 @@ namespace F1ManagerPrototype
             // Low sun ahead of the main straight: long shadows toward camera,
             // warm rim light on the cars, like the reference screenshot.
             sunGo.transform.rotation = Quaternion.Euler(15f, -102f, 0f);
+            BuildSkyDome();
+        }
+
+        // Gradient sky dome: inverted sphere (Cull Off) with an emissive
+        // gradient texture cloned from the Resources StandardEmission
+        // template, so no shader asset is needed and nothing is stripped.
+        // Emissive = unlit look; pale fog only softens it toward horizon.
+        private void BuildSkyDome()
+        {
+            const int h = 256;
+            Texture2D tex = new Texture2D(4, h, TextureFormat.RGB24, false);
+            Color horizon = new Color(0.98f, 0.84f, 0.64f);
+            Color pale = new Color(0.92f, 0.88f, 0.80f);
+            Color lightBlue = new Color(0.72f, 0.82f, 0.92f);
+            Color zenith = new Color(0.45f, 0.65f, 0.88f);
+            for (int y = 0; y < h; y++)
+            {
+                float v = y / (float)(h - 1); // 0 = bottom, 1 = top
+                Color c;
+                if (v < 0.48f) c = Color.Lerp(horizon, pale, v / 0.48f);
+                else if (v < 0.62f) c = Color.Lerp(pale, lightBlue, (v - 0.48f) / 0.14f);
+                else c = Color.Lerp(lightBlue, zenith, (v - 0.62f) / 0.38f);
+                for (int x = 0; x < 4; x++) tex.SetPixel(x, y, c);
+            }
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.Apply();
+
+            Material mat = TrackBuilder.NewStandardMaterial("StandardEmission");
+            if (mat == null) return;
+            mat.color = Color.black;
+            mat.SetTexture("_EmissionMap", tex);
+            // >1 compensates fog blending so the blue survives at distance.
+            mat.SetColor("_EmissionColor", new Color(1.35f, 1.35f, 1.35f));
+            mat.SetFloat("_Cull", 0f); // CullMode.Off: see inside of sphere
+            mat.SetFloat("_Glossiness", 0f);
+            mat.SetFloat("_Metallic", 0f);
+
+            GameObject dome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dome.name = "Sky Dome";
+            dome.transform.SetParent(transform, false);
+            // Centred on the circuit; radius 700 encloses the ground plane
+            // (900x700) and stays inside the 1200 far plane from any camera.
+            dome.transform.position = new Vector3(80f, 0f, 80f);
+            dome.transform.localScale = new Vector3(1400f, 1400f, 1400f);
+            MeshRenderer renderer = dome.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            Object.Destroy(dome.GetComponent<Collider>());
         }
 
         private static Cubemap MakeSkyCubemap()
@@ -180,18 +234,18 @@ namespace F1ManagerPrototype
                 {
                     float v = y / (float)(size - 1);
                     Color c;
-                    if (face == 2) c = new Color(0.62f, 0.66f, 0.78f);       // up
+                    if (face == 2) c = new Color(0.55f, 0.70f, 0.90f);       // up
                     else if (face == 3) c = new Color(0.30f, 0.27f, 0.19f);  // down
                     else
-                        c = Color.Lerp(new Color(0.45f, 0.38f, 0.28f),
-                            new Color(0.98f, 0.80f, 0.58f),
+                        c = Color.Lerp(new Color(0.55f, 0.50f, 0.42f),
+                            new Color(0.90f, 0.86f, 0.78f),
                             Mathf.Clamp01(v * 1.4f - 0.15f));
                     // Sun glint on one side face for paint highlights.
                     if (face == 0)
                     {
                         float d = Vector2.Distance(
                             new Vector2(x, y), new Vector2(size * 0.72f, size * 0.78f));
-                        if (d < size * 0.22f) c = Color.Lerp(c, new Color(1f, 0.82f, 0.55f), 0.92f);
+                        if (d < size * 0.22f) c = Color.Lerp(c, new Color(1f, 0.88f, 0.68f), 0.92f);
                     }
                     pixels[y * size + x] = c;
                 }
@@ -288,7 +342,7 @@ namespace F1ManagerPrototype
                     if (r.PitTimer <= 0f)
                     {
                         r.TyreWear = 0f;
-                        SetRadio("工程師：" + r.Code + " 進站完成，新胎出站。");
+                        SetRadio("Engineer: " + r.Code + " pit stop done, fresh tyres.");
                     }
                 }
 
@@ -325,7 +379,7 @@ namespace F1ManagerPrototype
                 {
                     swapRequested = false;
                     swapLeader = null;
-                    SetRadio("工程師：換位完成，謝謝配合。");
+                    SetRadio("Engineer: Position swap complete. Thank you.");
                 }
             }
 
@@ -404,21 +458,32 @@ namespace F1ManagerPrototype
                 // Pulls back and rises a touch at top speed, banks gently
                 // into corners.
                 Vector3 side = new Vector3(forward.z, 0f, -forward.x);
-                float back = 7.6f + speed01 * 1.7f;
-                float height = 1.82f + speed01 * 0.45f;
-                Vector3 desired = heroPos - forward * back + side * 0.65f +
+                bool portraitCam = Screen.height > Screen.width;
+                // Portrait: pull back, rise and widen FOV so the car is
+                // not cropped by the narrow frame; centre it (no offset).
+                float back = 7.6f + speed01 * 1.7f + (portraitCam ? 3.4f : 0f);
+                float height = 1.82f + speed01 * 0.45f + (portraitCam ? 1.0f : 0f);
+                Vector3 desired = heroPos - forward * back +
+                                  side * (portraitCam ? 0f : 0.65f) +
                                   Vector3.up * height;
                 cam.transform.position = Vector3.Lerp(
                     cam.transform.position, desired, 1f - Mathf.Exp(-9f * dt));
-                Vector3 look = heroPos + forward * (13f + speed01 * 6f) +
-                               Vector3.up * 0.72f;
+                // Landscape: look further/higher ahead so the car sits in
+                // the lower third, like a broadcast chase shot.
+                Vector3 look = heroPos + forward * (portraitCam
+                                   ? 15f + speed01 * 5f
+                                   : 16f + speed01 * 6f) +
+                               Vector3.up * (portraitCam ? 0.9f : 1.15f);
                 look += Vector3.up * Mathf.Sin(Time.time * 29f) * 0.035f * speed01;
                 look += side * Mathf.Sin(Time.time * 23f) * 0.024f * speed01;
                 cam.transform.LookAt(look);
                 float bank = Mathf.Clamp01(curvature * 2.0f) * 2.2f;
                 cam.transform.Rotate(0f, 0f, bank * (hero.Lateral >= 0f ? 1f : -1f),
                     Space.Self);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 62f + speed01 * 20f, dt * 3f);
+                float targetFov = portraitCam
+                    ? Mathf.Min(92f, 80f + speed01 * 14f)
+                    : 62f + speed01 * 20f;
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, dt * 3f);
                 broadcastInit = false;
             }
             else if (cameraMode == CameraMode.Onboard)
@@ -429,7 +494,8 @@ namespace F1ManagerPrototype
                     side * 0.06f + Vector3.up * 1.42f +
                     Vector3.up * Mathf.Sin(Time.time * 41f) * 0.008f * speed01;
                 cam.transform.LookAt(heroPos + forward * 42f + Vector3.up * 0.85f);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 72f + speed01 * 12f, dt * 3f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView,
+                    (Screen.height > Screen.width ? 84f : 72f) + speed01 * 12f, dt * 3f);
                 broadcastInit = false;
             }
             else if (cameraMode == CameraMode.Helicopter)
@@ -483,9 +549,20 @@ namespace F1ManagerPrototype
             lastScreenWidth = w;
             lastScreenHeight = h;
             float aspect = h > 0 ? w / (float)h : 1.78f;
-            // Portrait: match width so panels fit; landscape: balanced.
-            hudScaler.matchWidthOrHeight = aspect < 1f ? 0f : 0.5f;
             bool portrait = aspect < 1.05f;
+            // Reference resolution matches the orientation so panels are
+            // laid out in a frame shaped like the phone.
+            Vector2 reference = portrait
+                ? new Vector2(720f, 1280f)
+                : new Vector2(1280f, 720f);
+            hudScaler.referenceResolution = reference;
+            // Match the dimension that keeps BOTH canvas axes at or above
+            // the reference, so edge-anchored panels can never be cropped
+            // or overlap on extra-wide / extra-tall phones: wider than the
+            // reference aspect -> match height (extra width), narrower ->
+            // match width (extra height).
+            float refAspect = reference.x / reference.y;
+            hudScaler.matchWidthOrHeight = aspect >= refAspect ? 1f : 0f;
             if (!layoutInit || portrait != layoutPortrait)
             {
                 layoutInit = true;
@@ -494,72 +571,133 @@ namespace F1ManagerPrototype
             }
         }
 
-        // Reposition panels so nothing overlaps in portrait (tower and
-        // minimap shrink, order bar wraps to two rows via narrower width).
+        // Compact HUD that fits inside the reference frame in both
+        // orientations. Portrait frame is 720x1280, landscape 1280x720;
+        // every panel below is anchored to an edge with a margin, and the
+        // scaler match rule above guarantees the canvas is never smaller
+        // than the reference on either axis.
+        private static void SetRect(RectTransform rt, Vector2 anchor,
+            Vector2 anchoredPos, Vector2 size)
+        {
+            if (rt == null) return;
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = anchor;
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+        }
+
         private void LayoutHud(bool portrait)
         {
             if (towerRt == null) return;
             if (portrait)
             {
-                towerRt.sizeDelta = new Vector2(188f, 330f);
-                heroRt.sizeDelta = new Vector2(248f, 112f);
-                heroRt.anchoredPosition = new Vector2(-10f, 150f);
-                mapRt.sizeDelta = new Vector2(158f, 124f);
-                mapRt.anchoredPosition = new Vector2(10f, 150f);
-                radioRt.sizeDelta = new Vector2(500f, 44f);
-                barRt.sizeDelta = new Vector2(620f, 116f);
+                // Leaderboard top-left, fullscreen + sector top-right.
+                SetRect(towerRt, new Vector2(0f, 1f),
+                    new Vector2(12f, -12f), new Vector2(300f, 380f));
+                if (timingText != null) timingText.fontSize = 20;
+                SetRect(fullscreenRt, new Vector2(1f, 1f),
+                    new Vector2(-12f, -12f), new Vector2(200f, 56f));
+                if (fullscreenText != null) fullscreenText.fontSize = 21;
+                SetRect(sectorRt, new Vector2(1f, 1f),
+                    new Vector2(-12f, -80f), new Vector2(250f, 54f));
+                if (sectorText != null) sectorText.fontSize = 25;
+                // Radio full-width under the tower, wraps to two lines.
+                SetRect(radioRt, new Vector2(0f, 1f),
+                    new Vector2(12f, -404f), new Vector2(696f, 64f));
+                if (radioText != null) radioText.fontSize = 19;
+                // Minimap bottom-left, gear/speed bottom-right, both
+                // above the mode line and the two-row order buttons.
+                SetRect(mapRt, new Vector2(0f, 0f),
+                    new Vector2(12f, 196f), new Vector2(300f, 118f));
+                SetRect(heroRt, new Vector2(1f, 0f),
+                    new Vector2(-12f, 196f), new Vector2(330f, 118f));
+                if (heroText != null) heroText.fontSize = 34;
+                SetRect(modeRt, new Vector2(0.5f, 0f),
+                    new Vector2(0f, 144f), new Vector2(696f, 40f));
+                if (modeText != null) modeText.fontSize = 18;
+                // Order buttons: 4 + 3 rows, fully inside the width.
+                SetRect(barRt, new Vector2(0.5f, 0f),
+                    new Vector2(0f, 12f), new Vector2(696f, 116f));
                 if (orderGrid != null)
                 {
                     orderGrid.constraintCount = 4;
-                    orderGrid.cellSize = new Vector2(143f, 54f);
+                    orderGrid.cellSize = new Vector2(168f, 54f);
                 }
-                if (sectorRt != null)
-                {
-                    sectorRt.sizeDelta = new Vector2(176f, 48f);
-                    sectorRt.anchoredPosition = new Vector2(-10f, -66f);
-                }
-                modeRt.anchoredPosition = new Vector2(0f, 138f);
-                modeRt.sizeDelta = new Vector2(560f, 34f);
+                foreach (Text t in orderButtonTexts) t.fontSize = 20;
             }
             else
             {
-                towerRt.sizeDelta = new Vector2(215f, 372f);
-                heroRt.sizeDelta = new Vector2(282f, 132f);
-                heroRt.anchoredPosition = new Vector2(-14f, 14f);
-                mapRt.sizeDelta = new Vector2(190f, 150f);
-                mapRt.anchoredPosition = new Vector2(14f, 96f);
-                radioRt.sizeDelta = new Vector2(560f, 44f);
-                barRt.sizeDelta = new Vector2(760f, 62f);
+                SetRect(towerRt, new Vector2(0f, 1f),
+                    new Vector2(14f, -14f), new Vector2(215f, 372f));
+                if (timingText != null) timingText.fontSize = 17;
+                SetRect(fullscreenRt, new Vector2(1f, 1f),
+                    new Vector2(-14f, -14f), new Vector2(176f, 48f));
+                if (fullscreenText != null) fullscreenText.fontSize = 18;
+                SetRect(sectorRt, new Vector2(1f, 1f),
+                    new Vector2(-14f, -74f), new Vector2(210f, 54f));
+                if (sectorText != null) sectorText.fontSize = 24;
+                SetRect(radioRt, new Vector2(0.5f, 1f),
+                    new Vector2(0f, -14f), new Vector2(560f, 48f));
+                if (radioText != null) radioText.fontSize = 18;
+                SetRect(mapRt, new Vector2(0f, 0f),
+                    new Vector2(14f, 14f), new Vector2(190f, 150f));
+                SetRect(heroRt, new Vector2(1f, 0f),
+                    new Vector2(-14f, 14f), new Vector2(282f, 132f));
+                if (heroText != null) heroText.fontSize = 38;
+                SetRect(modeRt, new Vector2(0.5f, 0f),
+                    new Vector2(0f, 84f), new Vector2(460f, 34f));
+                if (modeText != null) modeText.fontSize = 17;
+                // One row of 7, narrow enough to clear map and speed block.
+                SetRect(barRt, new Vector2(0.5f, 0f),
+                    new Vector2(0f, 14f), new Vector2(678f, 62f));
                 if (orderGrid != null)
                 {
                     orderGrid.constraintCount = 7;
-                    orderGrid.cellSize = new Vector2(102f, 54f);
+                    orderGrid.cellSize = new Vector2(90f, 54f);
                 }
-                if (sectorRt != null)
-                {
-                    sectorRt.sizeDelta = new Vector2(210f, 54f);
-                    sectorRt.anchoredPosition = new Vector2(-14f, -72f);
-                }
-                modeRt.anchoredPosition = new Vector2(0f, 84f);
-                modeRt.sizeDelta = new Vector2(460f, 34f);
+                foreach (Text t in orderButtonTexts) t.fontSize = 15;
             }
         }
 
         private void ToggleFullscreen()
         {
+            bool wasFullscreen = Screen.fullScreen;
             try
             {
                 Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
-                Screen.fullScreen = !Screen.fullScreen;
-                SetRadio(Screen.fullScreen
-                    ? "全螢幕開啟（若沒反應，請點播放器右上角的放大圖示）"
-                    : "全螢幕關閉");
+                Screen.fullScreen = !wasFullscreen;
             }
             catch (System.Exception)
             {
-                // Unsupported on some iOS Safari contexts: never freeze.
-                SetRadio("這個瀏覽器不支援全螢幕，請點播放器右上角的放大圖示");
+                ShowFullscreenHint();
+                return;
             }
+            // The toggle can apply asynchronously (or silently no-op on
+            // iPhone, which has no element fullscreen API in Safari), so
+            // verify after a short delay instead of trusting the set.
+            StartCoroutine(CheckFullscreen(wasFullscreen));
+        }
+
+        private IEnumerator CheckFullscreen(bool wasFullscreen)
+        {
+            yield return new WaitForSecondsRealtime(0.6f);
+            if (Screen.fullScreen == wasFullscreen)
+            {
+                ShowFullscreenHint();
+            }
+            else
+            {
+                SetRadio(Screen.fullScreen
+                    ? "Fullscreen on. Rotate to landscape for the full view."
+                    : "Fullscreen off.");
+            }
+        }
+
+        private void ShowFullscreenHint()
+        {
+            SetRadio("iPhone blocks fullscreen here. Tap Copy link below " +
+                     "the player, open it in Safari, then rotate to landscape.");
         }
 
         // ---------------- HUD ----------------
@@ -603,7 +741,7 @@ namespace F1ManagerPrototype
             glareGo.transform.SetParent(canvasGo.transform, false);
             sunGlare = glareGo.AddComponent<RawImage>();
             sunGlare.texture = GlareTexture();
-            sunGlare.color = new Color(1f, 0.80f, 0.52f, 0f);
+            sunGlare.color = new Color(1f, 0.86f, 0.66f, 0f);
             sunGlare.raycastTarget = false;
             RectTransform glareRt = sunGlare.rectTransform;
             glareRt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -686,6 +824,7 @@ namespace F1ManagerPrototype
                 new Vector2(0f, -14f), new Vector2(560f, 44f));
             radioRt = radioPanel.GetComponent<RectTransform>();
             radioText = Label(radioPanel.transform, "", 18, TextAnchor.MiddleCenter);
+            radioText.horizontalOverflow = HorizontalWrapMode.Wrap;
             Stretch(radioText.rectTransform, 8f);
 
             // Order buttons (bottom centre).
@@ -705,58 +844,60 @@ namespace F1ManagerPrototype
             layout.spacing = new Vector2(8f, 8f);
             layout.childAlignment = TextAnchor.MiddleCenter;
 
-            AddButton(bar.transform, "進攻", () =>
+            AddButton(bar.transform, "ATTACK", () =>
             {
                 paceMode = PaceMode.Attack;
-                SetRadio("工程師：收到，全力進攻，注意輪胎溫度。");
+                SetRadio("Engineer: Copy, full attack. Watch the tyre temps.");
             });
-            AddButton(bar.transform, "平衡", () =>
+            AddButton(bar.transform, "BALANCE", () =>
             {
                 paceMode = PaceMode.Balanced;
-                SetRadio("工程師：平衡模式，維持節奏。");
+                SetRadio("Engineer: Balance mode, hold the rhythm.");
             });
-            AddButton(bar.transform, "保胎", () =>
+            AddButton(bar.transform, "SAVE TYRE", () =>
             {
                 paceMode = PaceMode.SaveTyres;
-                SetRadio("工程師：保胎模式，管理輪胎到進站窗口。");
+                SetRadio("Engineer: Save tyres, manage to the pit window.");
             });
-            AddButton(bar.transform, "進站", PitPlayerCar);
-            AddButton(bar.transform, "換位", () =>
+            AddButton(bar.transform, "PIT", PitPlayerCar);
+            AddButton(bar.transform, "SWAP", () =>
             {
                 swapRequested = true;
                 swapLeader = racers[2].Distance > racers[3].Distance ? racers[2] : racers[3];
                 holdPosition = false;
-                SetRadio("工程師：車隊指令，交換位置，不要纏鬥。");
+                SetRadio("Engineer: Team order, swap positions, no fighting.");
             });
-            AddButton(bar.transform, "不要競爭", () =>
+            AddButton(bar.transform, "HOLD", () =>
             {
                 holdPosition = !holdPosition;
                 swapRequested = false;
                 SetRadio(holdPosition
-                    ? "工程師：保持位置，不要互相進攻。"
-                    : "工程師：解除限制，可以自由競爭。");
+                    ? "Engineer: Hold position, do not attack each other."
+                    : "Engineer: Free to race each other now.");
             });
-            AddButton(bar.transform, "鏡頭", () =>
+            AddButton(bar.transform, "CAMERA", () =>
             {
                 cameraMode = (CameraMode)(((int)cameraMode + 1) % 4);
-                SetRadio("鏡頭：" + CameraName());
+                SetRadio("Camera: " + CameraName());
             });
 
             // Fullscreen toggle (top right, user-gesture driven, guarded).
             GameObject fsGo = new GameObject("Fullscreen Button");
             fsGo.transform.SetParent(canvasGo.transform, false);
             RectTransform fsRt = fsGo.AddComponent<RectTransform>();
+            fullscreenRt = fsRt;
             fsRt.anchorMin = new Vector2(1f, 1f);
             fsRt.anchorMax = new Vector2(1f, 1f);
             fsRt.pivot = new Vector2(1f, 1f);
             fsRt.anchoredPosition = new Vector2(-14f, -14f);
-            fsRt.sizeDelta = new Vector2(128f, 46f);
+            fsRt.sizeDelta = new Vector2(176f, 48f);
             Image fsImg = fsGo.AddComponent<Image>();
             fsImg.color = new Color(0.05f, 0.07f, 0.12f, 0.88f);
             Button fsButton = fsGo.AddComponent<Button>();
             fsButton.targetGraphic = fsImg;
             fsButton.onClick.AddListener(ToggleFullscreen);
-            Text fsText = Label(fsGo.transform, "⛶ 全螢幕", 19, TextAnchor.MiddleCenter);
+            Text fsText = Label(fsGo.transform, "FULLSCREEN", 18, TextAnchor.MiddleCenter);
+            fullscreenText = fsText;
             fsText.fontStyle = FontStyle.Bold;
             Stretch(fsText.rectTransform, 2f);
 
@@ -764,15 +905,16 @@ namespace F1ManagerPrototype
                 new Vector2(0f, 84f), new Vector2(460f, 34f));
             modeRt = modePanel.GetComponent<RectTransform>();
             modeText = Label(modePanel.transform, "", 17, TextAnchor.MiddleCenter);
+            modeText.horizontalOverflow = HorizontalWrapMode.Wrap;
             Stretch(modeText.rectTransform, 4f);
         }
 
         private string CameraName()
         {
-            if (cameraMode == CameraMode.Chase) return "低角度追車";
-            if (cameraMode == CameraMode.Broadcast) return "電視轉播";
-            if (cameraMode == CameraMode.Helicopter) return "直升機";
-            return "車載";
+            if (cameraMode == CameraMode.Chase) return "CHASE";
+            if (cameraMode == CameraMode.Broadcast) return "BROADCAST";
+            if (cameraMode == CameraMode.Helicopter) return "HELICOPTER";
+            return "ONBOARD";
         }
 
         private void PitPlayerCar()
@@ -780,12 +922,12 @@ namespace F1ManagerPrototype
             Racer target = racers[2].TyreWear >= racers[3].TyreWear ? racers[2] : racers[3];
             if (target.PitTimer > 0f)
             {
-                SetRadio("工程師：" + target.Code + " 已經在進站了。");
+                SetRadio("Engineer: " + target.Code + " is already in the pits.");
                 return;
             }
             target.PitTimer = 7f;
             target.PitStops++;
-            SetRadio("工程師：" + target.Code + "，Box Box，這圈進站換胎。");
+            SetRadio("Engineer: " + target.Code + ", box box, pit this lap.");
         }
 
         private void SetRadio(string message)
@@ -809,8 +951,8 @@ namespace F1ManagerPrototype
                 string gap = i == 0 ? "LEADER"
                     : "+" + ((leader.Distance - r.Distance) / 78f).ToString("0.000");
                 string hex = ColorUtility.ToHtmlStringRGB(r.Livery);
-                sb.AppendLine((r.IsPlayer ? "▶ " : "   ") + (i + 1) +
-                              "  <color=#" + hex + ">●</color> " + r.Code +
+                sb.AppendLine((r.IsPlayer ? "> " : "  ") + (i + 1) +
+                              "  <color=#" + hex + ">||</color> " + r.Code +
                               "   " + gap);
             }
             timingText.text = sb.ToString();
@@ -849,7 +991,7 @@ namespace F1ManagerPrototype
                 bool drs = ahead != null &&
                            ahead.Distance - hero.Distance < 55f &&
                            hero.SpeedKmh > 200f;
-                drsText.text = drs ? "DRS 可用" : "DRS --";
+                drsText.text = drs ? "DRS OPEN" : "DRS --";
                 drsText.color = drs
                     ? new Color(0.25f, 0.95f, 0.45f)
                     : new Color(1f, 1f, 1f, 0.45f);
@@ -860,13 +1002,13 @@ namespace F1ManagerPrototype
                 speedOverlay.color = new Color(1f, 1f, 1f, a);
             }
 
-            string pace = paceMode == PaceMode.Attack ? "進攻"
-                : paceMode == PaceMode.SaveTyres ? "保胎" : "平衡";
-            modeText.text = "Ferrari 領隊指令：" + pace +
-                (holdPosition ? "｜不要競爭" : "") +
-                "｜LEC 胎耗 " + Mathf.RoundToInt(racers[2].TyreWear) + "%" +
-                "｜HAM 胎耗 " + Mathf.RoundToInt(racers[3].TyreWear) + "%" +
-                "｜" + CameraName();
+            string pace = paceMode == PaceMode.Attack ? "ATTACK"
+                : paceMode == PaceMode.SaveTyres ? "SAVE TYRE" : "BALANCE";
+            modeText.text = "Ferrari: " + pace +
+                (holdPosition ? " | HOLD" : "") +
+                " | LEC tyre " + Mathf.RoundToInt(racers[2].TyreWear) + "%" +
+                " | HAM tyre " + Mathf.RoundToInt(racers[3].TyreWear) + "%" +
+                " | " + CameraName();
 
             DrawMinimap();
         }
@@ -941,13 +1083,15 @@ namespace F1ManagerPrototype
             if (sunGlare == null || cam == null) return;
             float facing = Vector3.Dot(cam.transform.forward, SunDirection);
             float alpha = Mathf.Clamp01((facing - 0.55f) / 0.45f) * 0.85f;
-            sunGlare.color = new Color(1f, 0.80f, 0.52f, alpha);
+            sunGlare.color = new Color(1f, 0.86f, 0.66f, alpha);
             if (alpha <= 0.01f) return;
             Vector3 vp = cam.WorldToViewportPoint(
                 cam.transform.position + SunDirection * 400f);
             RectTransform rt = sunGlare.rectTransform;
+            float refW = layoutPortrait ? 720f : 1280f;
+            float refH = layoutPortrait ? 1280f : 720f;
             rt.anchoredPosition = new Vector2(
-                (vp.x - 0.5f) * 1280f, (vp.y - 0.5f) * 720f);
+                (vp.x - 0.5f) * refW, (vp.y - 0.5f) * refH);
         }
 
         private static Texture2D GlareTexture()
@@ -1060,6 +1204,7 @@ namespace F1ManagerPrototype
             t.fontSize = size;
             t.alignment = anchor;
             t.color = Color.white;
+            t.raycastTarget = false;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             return t;
@@ -1090,6 +1235,7 @@ namespace F1ManagerPrototype
 
             Text t = Label(go.transform, label, 20, TextAnchor.MiddleCenter);
             t.fontStyle = FontStyle.Bold;
+            orderButtonTexts.Add(t);
             Stretch(t.rectTransform, 2f);
         }
     }

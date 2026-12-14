@@ -43,6 +43,7 @@ public static class BuildScript
         PlayerSettings.defaultScreenWidth = 1280;
         PlayerSettings.defaultScreenHeight = 720;
         PlayerSettings.runInBackground = true;
+        PlayerSettings.WebGL.template = "PROJECT:F1Full";
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
         PlayerSettings.WebGL.decompressionFallback = true;
         PlayerSettings.WebGL.dataCaching = true;

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>{{{ PRODUCT_NAME }}}</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#0b0e14; }
+  #unity-container { position:fixed; inset:0; width:100dvw; height:100dvh; }
+  #unity-canvas { display:block; width:100%; height:100%; background:#0b0e14; touch-action:none; }
+  #unity-loading { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    color:#fff; font-family:-apple-system, Helvetica, Arial, sans-serif; font-size:18px; background:#0b0e14; }
+</style>
+</head>
+<body>
+<div id="unity-container">
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+</div>
+<div id="unity-loading">Loading...</div>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+  var canvas = document.querySelector("#unity-canvas");
+  var loading = document.querySelector("#unity-loading");
+  function fitCanvas() {
+    canvas.style.width = window.innerWidth + "px";
+    canvas.style.height = window.innerHeight + "px";
+  }
+  window.addEventListener("resize", fitCanvas);
+  window.addEventListener("orientationchange", function () { setTimeout(fitCanvas, 120); });
+  fitCanvas();
+  var config = {
+    dataUrl: "Build/{{{ DATA_FILENAME }}}",
+    frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+    codeUrl: "Build/{{{ CODE_FILENAME }}}",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    matchWebGLToCanvasSize: true
+  };
+  createUnityInstance(canvas, config, function (progress) {
+    loading.textContent = "Loading... " + Math.round(progress * 100) + "%";
+  }).then(function () {
+    loading.style.display = "none";
+    fitCanvas();
+  }).catch(function (message) {
+    loading.textContent = message;
+  });
+</script>
+</body>
+</html>

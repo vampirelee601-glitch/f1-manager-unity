@@ -200,10 +200,14 @@ namespace F1ManagerPrototype
 
         private static void BuildStartStraightFurniture(Transform parent, TrackData data)
         {
-            // Main grandstand opposite the pits, like the reference footage.
-            Grandstand(parent, new Vector3(25f, 0f, -36f), 0f, 138f);
-            Grandstand(parent, new Vector3(150f, 0f, -28f), -8f, 80f);
-            Grandstand(parent, new Vector3(238f, 0f, 105f), 105f, 70f);
+            // Main grandstand opposite the pits (south side, front facing
+            // +Z toward the track), like the reference footage. Big and
+            // tall so it fills the right of the main-straight chase view;
+            // a second stand continues the line toward Turn 1. (The north
+            // side is the pit building, so no stand can go opposite.)
+            Grandstand(parent, new Vector3(22f, 0f, -32f), 0f, 168f, 1.38f);
+            Grandstand(parent, new Vector3(164f, 0f, -37f), -10f, 96f, 1.25f);
+            Grandstand(parent, new Vector3(238f, 0f, 105f), 105f, 84f, 1.2f);
 
             // Pit building with glass facade and roof.
             GameObject pit = Box(parent, "Pit Building",
@@ -328,9 +332,9 @@ namespace F1ManagerPrototype
                 MaterialWithTexture(CheckerTexture(), 1f, 6f));
 
             // Extra grandstand at the esses for crowd depth in chase shots.
-            Grandstand(parent, new Vector3(96f, 0f, 196f), 168f, 84f);
+            Grandstand(parent, new Vector3(96f, 0f, 198f), 168f, 104f, 1.22f);
             // Catch fencing along the main straight.
-            Fence(parent, new Vector3(-60f, 0f, -13f), new Vector3(170f, 0f, -8f));
+            Fence(parent, new Vector3(-60f, 0f, -13f), new Vector3(178f, 0f, -12.5f));
             Fence(parent, new Vector3(-60f, 0f, 14f), new Vector3(150f, 0f, 16f));
 
             // Tall catch fencing wrapping Turn 1 and the esses (both sides),
@@ -345,12 +349,22 @@ namespace F1ManagerPrototype
                 Fence(parent, p1 + s1 * 14.5f, p2 + s2 * 14.5f);
                 Fence(parent, p1 - s1 * 14.5f, p2 - s2 * 14.5f);
             }
-            // Tree line behind the main-straight fence.
-            for (int i = 0; i < 15; i++)
+            // Trees behind the main-straight fence, but NOT in front of
+            // the grandstand crowd (the old z=-25..-32 row hid it): a
+            // tall backdrop row behind the stands plus dense clusters
+            // flanking both ends of the stand line.
+            for (int i = 0; i < 13; i++)
             {
-                float tx = -58f + i * 17f;
-                Tree(parent, new Vector3(tx, 0f, -25f - (i % 3) * 3.5f),
-                    1.15f + (i % 4) * 0.14f);
+                float tx = -66f + i * 21f;
+                Tree(parent, new Vector3(tx, 0f, -56f - (i % 3) * 5f),
+                    1.9f + (i % 4) * 0.28f);
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                Tree(parent, new Vector3(-82f - i * 13f, 0f,
+                    -22f - (i % 2) * 7f), 1.25f + (i % 3) * 0.22f);
+                Tree(parent, new Vector3(222f + i * 12f, 0f,
+                    -26f - (i % 2) * 8f), 1.2f + (i % 3) * 0.2f);
             }
 
             // Sponsor billboards.
@@ -363,7 +377,10 @@ namespace F1ManagerPrototype
             for (int i = 0; i < 10; i++)
             {
                 float x = -45f + i * 24f;
-                Billboard(parent, new Vector3(x, 0f, -16.5f), 0f,
+                // Keep the grandstand frontage clear; big boards only
+                // beyond the stand line toward Turn 1.
+                if (x < 118f) continue;
+                Billboard(parent, new Vector3(x, 0f, -18f), 0f,
                     boardColors[i % boardColors.Length]);
             }
             for (int i = 0; i < 6; i++)
@@ -415,45 +432,61 @@ namespace F1ManagerPrototype
                 TyreStack(parent, pos + side * 12.5f, i % 2 == 0);
             }
 
-            // Trees scattered away from the ribbon.
+            // Dense tree line just behind the catch fencing around the
+            // lap (skipping the pit/grandstand frontage on the main
+            // straight and the Ferris wheel clearing), then a sparser
+            // scatter further out with clearance from every part of
+            // the ribbon so no tree lands on another section of track.
             Random.InitState(20261214);
-            for (int i = 0; i < 96; i++)
+            for (float d = 0f; d < data.Length; d += 24f)
+            {
+                Vector3 pos;
+                Vector3 tangent;
+                data.Sample(d + Random.Range(-5f, 5f), out pos, out tangent);
+                Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                {
+                    if (Random.value < 0.22f) continue;
+                    Vector3 tp = pos + side * (Random.Range(19f, 26f) * sgn);
+                    if (tp.x > -85f && tp.x < 225f && tp.z > -52f && tp.z < 46f &&
+                        pos.z > -6f && pos.z < 20f)
+                        continue; // main-straight furniture zone
+                    if (Vector3.Distance(tp, new Vector3(295f, 0f, 85f)) < 58f)
+                        continue;
+                    if (Vector3.Distance(tp, new Vector3(238f, 0f, 105f)) < 34f ||
+                        Vector3.Distance(tp, new Vector3(96f, 0f, 198f)) < 40f)
+                        continue;
+                    Tree(parent, tp, Random.Range(0.95f, 1.55f));
+                }
+            }
+            int planted = 0;
+            for (int attempt = 0; attempt < 260 && planted < 64; attempt++)
             {
                 Vector3 pos;
                 Vector3 tangent;
                 data.Sample(Random.Range(0f, data.Length), out pos, out tangent);
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
-                float offset = Random.Range(28f, 85f) * (Random.value > 0.5f ? 1f : -1f);
-                Tree(parent, pos + side * offset, Random.Range(0.8f, 1.5f));
+                float offset = Random.Range(32f, 92f) *
+                    (Random.value > 0.5f ? 1f : -1f);
+                Vector3 tp = pos + side * offset;
+                bool clear = true;
+                for (int i = 0; i < data.Centerline.Count; i += 4)
+                {
+                    Vector3 c = data.Centerline[i];
+                    float dx = c.x - tp.x;
+                    float dz = c.z - tp.z;
+                    if (dx * dx + dz * dz < 22f * 22f) { clear = false; break; }
+                }
+                if (!clear) continue;
+                if (tp.x > -90f && tp.x < 230f && tp.z > -70f && tp.z < 48f)
+                    continue;
+                if (Vector3.Distance(tp, new Vector3(295f, 0f, 85f)) < 60f)
+                    continue;
+                Tree(parent, tp, Random.Range(0.85f, 1.7f));
+                planted++;
             }
 
-            // Clouds: flattened white clusters high above the circuit.
-            for (int i = 0; i < 14; i++)
-            {
-                GameObject cloud = new GameObject("Cloud");
-                cloud.transform.SetParent(parent, false);
-                cloud.transform.position = new Vector3(
-                    Random.Range(-260f, 420f), Random.Range(95f, 150f),
-                    Random.Range(-220f, 380f));
-                int puffs = Random.Range(3, 6);
-                for (int j = 0; j < puffs; j++)
-                {
-                    GameObject puff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    puff.name = "Cloud Puff";
-                    puff.transform.SetParent(cloud.transform, false);
-                    puff.transform.localPosition = new Vector3(
-                        j * Random.Range(9f, 15f), Random.Range(-1.5f, 1.5f),
-                        Random.Range(-5f, 5f));
-                    puff.transform.localScale = new Vector3(
-                        Random.Range(20f, 34f), Random.Range(4.5f, 7f),
-                        Random.Range(12f, 20f));
-                    puff.GetComponent<MeshRenderer>().sharedMaterial =
-                        Flat(new Color(1.0f, 0.90f, 0.78f));
-                    puff.GetComponent<MeshRenderer>().shadowCastingMode =
-                        UnityEngine.Rendering.ShadowCastingMode.Off;
-                    Object.Destroy(puff.GetComponent<Collider>());
-                }
-            }
+            BuildClouds(parent);
 
             // Distant hills.
             for (int i = 0; i < 7; i++)
@@ -472,42 +505,78 @@ namespace F1ManagerPrototype
             }
         }
 
-        private static void Grandstand(Transform parent, Vector3 pos, float yaw, float width)
+        private static void Grandstand(Transform parent, Vector3 pos, float yaw,
+            float width, float heightScale = 1f)
         {
             GameObject root = new GameObject("Grandstand");
             root.transform.SetParent(parent, false);
             root.transform.position = pos;
             root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            // Vertical stretch only: taller crowd banks/roof/flags with
+            // the same footprint and front line (local +Z faces track).
+            root.transform.localScale = new Vector3(1f, heightScale, 1f);
+
+            // Crowd material with a gentle emission lift (same texture)
+            // so the banks read bright from the chase camera even when
+            // the sun is on the far side of the stand.
+            Material crowdMat = NewStandardMaterial("StandardEmission");
+            crowdMat.mainTexture = CrowdTexture();
+            crowdMat.mainTextureScale = new Vector2(width / 20f, 1.15f);
+            crowdMat.SetFloat("_Glossiness", 0.05f);
+            crowdMat.SetFloat("_Metallic", 0f);
+            crowdMat.EnableKeyword("_EMISSION");
+            crowdMat.SetTexture("_EmissionMap", CrowdTexture());
+            crowdMat.SetColor("_EmissionColor", new Color(0.34f, 0.34f, 0.34f));
 
             // Three sloped crowd tiers with aisle texture.
             for (int tier = 0; tier < 3; tier++)
             {
                 GameObject bank = Box(root.transform, "Crowd Tier",
                     new Vector3(0f, 3.2f + tier * 3.4f, 4.5f - tier * 4.2f),
-                    new Vector3(width, 4.6f, 7.5f), 0f,
-                    MaterialWithTexture(CrowdTexture(), width / 26f, 1.4f));
+                    new Vector3(width, 4.6f, 7.5f), 0f, crowdMat);
                 bank.transform.localRotation = Quaternion.Euler(-24f, 0f, 0f);
                 Box(root.transform, "Tier Fascia",
                     new Vector3(0f, 1.6f + tier * 3.4f, 7.6f - tier * 4.2f),
                     new Vector3(width, 1.0f, 0.4f), 0f,
-                    Flat(tier == 1 ? new Color(0.80f, 0.06f, 0.09f)
-                                   : new Color(0.14f, 0.16f, 0.22f)));
+                    Flat(tier == 1 ? new Color(0.85f, 0.07f, 0.10f)
+                                   : new Color(0.16f, 0.20f, 0.34f)));
             }
             Box(root.transform, "Grandstand Base", new Vector3(0f, 1.4f, 5f),
-                new Vector3(width, 2.8f, 12f), 0f, Flat(new Color(0.66f, 0.68f, 0.73f)));
+                new Vector3(width, 2.8f, 12f), 0f, Flat(new Color(0.78f, 0.80f, 0.84f)));
             // Side walls.
             Box(root.transform, "Stand Side L", new Vector3(-width / 2f, 6f, 0f),
-                new Vector3(0.8f, 12f, 16f), 0f, Flat(new Color(0.58f, 0.60f, 0.66f)));
+                new Vector3(0.8f, 12f, 16f), 0f, Flat(new Color(0.70f, 0.72f, 0.77f)));
             Box(root.transform, "Stand Side R", new Vector3(width / 2f, 6f, 0f),
-                new Vector3(0.8f, 12f, 16f), 0f, Flat(new Color(0.58f, 0.60f, 0.66f)));
-            // Sloped roof with signage fascia and support columns.
+                new Vector3(0.8f, 12f, 16f), 0f, Flat(new Color(0.70f, 0.72f, 0.77f)));
+            // Sloped pale roof (slight emission so it pops against sky
+            // and trees) with a deep signage fascia and support columns.
+            Material roofMat = Flat(new Color(0.96f, 0.97f, 0.98f), "StandardEmission");
+            roofMat.EnableKeyword("_EMISSION");
+            roofMat.SetColor("_EmissionColor", new Color(0.16f, 0.17f, 0.18f));
             GameObject roof = Box(root.transform, "Grandstand Roof",
-                new Vector3(0f, 15.2f, -0.5f), new Vector3(width + 7f, 0.6f, 21f), 0f,
-                Flat(new Color(0.93f, 0.94f, 0.96f)));
+                new Vector3(0f, 15.2f, -0.5f), new Vector3(width + 9f, 0.6f, 22f), 0f,
+                roofMat);
             roof.transform.localRotation = Quaternion.Euler(7f, 0f, 0f);
-            Box(root.transform, "Roof Fascia", new Vector3(0f, 14.1f, 9.2f),
-                new Vector3(width + 7f, 1.7f, 0.5f), 0f,
-                MaterialWithTexture(BillboardTexture(new Color(0.80f, 0.06f, 0.09f)), 4f, 1f));
+            Box(root.transform, "Roof Fascia", new Vector3(0f, 13.9f, 9.4f),
+                new Vector3(width + 9f, 2.7f, 0.5f), 0f,
+                MaterialWithTexture(BillboardTexture(new Color(0.84f, 0.06f, 0.09f)), 5f, 1f));
+            // Hanging sponsor banners between the front columns,
+            // alternating red / white / navy fictional graphics.
+            Color[] bannerColors =
+            {
+                new Color(0.84f, 0.06f, 0.09f), new Color(0.95f, 0.95f, 0.93f),
+                new Color(0.08f, 0.14f, 0.36f)
+            };
+            int banners = Mathf.Max(3, Mathf.RoundToInt(width / 22f));
+            for (int i = 0; i < banners; i++)
+            {
+                float x = -width / 2f + (i + 0.5f) * width / banners;
+                Box(root.transform, "Stand Banner", new Vector3(x, 11.1f, 9.15f),
+                    new Vector3(width / banners - 2.5f, 2.1f, 0.18f), 0f,
+                    MaterialWithTexture(
+                        BillboardTexture(bannerColors[i % bannerColors.Length]),
+                        1f, 1f, 0.4f));
+            }
             int posts = Mathf.Max(3, Mathf.RoundToInt(width / 18f));
             for (int i = 0; i <= posts; i++)
             {
@@ -540,17 +609,17 @@ namespace F1ManagerPrototype
             // Flags along the roof line.
             Color[] flagColors =
             {
-                new Color(0.68f, 0.12f, 0.14f), new Color(0.90f, 0.90f, 0.88f),
-                new Color(0.16f, 0.28f, 0.52f), new Color(0.78f, 0.62f, 0.20f)
+                new Color(0.88f, 0.10f, 0.13f), new Color(0.97f, 0.97f, 0.95f),
+                new Color(0.12f, 0.24f, 0.62f), new Color(0.95f, 0.72f, 0.16f)
             };
-            int flags = Mathf.RoundToInt(width / 14f);
+            int flags = Mathf.RoundToInt(width / 12f);
             for (int i = 0; i < flags; i++)
             {
-                float x = -width / 2f + 6f + i * 14f;
-                Box(root.transform, "Flag Pole", new Vector3(x, 17.4f, -6f),
-                    new Vector3(0.09f, 4.4f, 0.09f), 0f, Flat(Color.gray));
-                Box(root.transform, "Flag", new Vector3(x + 1.1f, 18.9f, -6f),
-                    new Vector3(2.2f, 1.3f, 0.06f), 0f,
+                float x = -width / 2f + 6f + i * 12f;
+                Box(root.transform, "Flag Pole", new Vector3(x, 17.9f, -6f),
+                    new Vector3(0.10f, 5.4f, 0.10f), 0f, Flat(Color.gray));
+                Box(root.transform, "Flag", new Vector3(x + 1.6f, 19.6f, -6f),
+                    new Vector3(3.2f, 1.9f, 0.06f), 0f,
                     Flat(flagColors[i % flagColors.Length]));
             }
         }
@@ -563,11 +632,11 @@ namespace F1ManagerPrototype
             GameObject mesh = Box(parent, "Catch Fence",
                 mid + Vector3.up * 2.6f, new Vector3(0.08f, 5.2f, length), yaw, null);
             Box(parent, "Fence Top Rail", mid + Vector3.up * 5.25f,
-                new Vector3(0.14f, 0.14f, length), yaw, Flat(Color.gray));
+                new Vector3(0.16f, 0.16f, length), yaw, FencePostMaterial());
             Material mat = NewStandardMaterial("StandardTransparent");
             mat.mainTexture = FenceTexture();
             mat.mainTextureScale = new Vector2(length * 0.55f, 2.2f);
-            mat.color = new Color(0.85f, 0.90f, 0.95f, 0.85f);
+            mat.color = new Color(0.42f, 0.46f, 0.52f, 0.80f);
             mat.SetFloat("_Cull", 0f);
             mat.SetFloat("_Mode", 3f);
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
@@ -582,7 +651,7 @@ namespace F1ManagerPrototype
             {
                 Vector3 p = Vector3.Lerp(from, to, i / (float)Mathf.Max(1, posts));
                 Box(parent, "Fence Post", p + Vector3.up * 2.6f,
-                    new Vector3(0.18f, 5.2f, 0.18f), 0f, Flat(Color.gray));
+                    new Vector3(0.22f, 5.2f, 0.22f), 0f, FencePostMaterial());
             }
         }
 
@@ -619,37 +688,146 @@ namespace F1ManagerPrototype
             }
         }
 
+        // Shared tree materials/meshes: one material per tone for the
+        // whole circuit (not one per blob) keeps WebGL draw state and
+        // material count down; the low-poly blob mesh is reused too.
+        private static Material[] treeGreens;
+        private static Material trunkMaterial;
+        private static Material fencePostMaterial;
+        private static Mesh[] canopyMeshes;
+
+        private static Material FencePostMaterial()
+        {
+            if (fencePostMaterial == null)
+            {
+                fencePostMaterial = Flat(new Color(0.15f, 0.16f, 0.19f));
+                fencePostMaterial.SetFloat("_Glossiness", 0.15f);
+            }
+            return fencePostMaterial;
+        }
+
+        // Deterministic 0..1 hash so tree shapes do not depend on the
+        // global Random state at build time.
+        private static float Hash01(float seed)
+        {
+            float v = Mathf.Sin(seed * 12.9898f) * 43758.5453f;
+            return v - Mathf.Floor(v);
+        }
+
+        private static void EnsureTreeAssets()
+        {
+            if (treeGreens != null) return;
+            // Dark, desaturated greens - no bright lime/cartoon tones.
+            Color[] greens =
+            {
+                new Color(0.10f, 0.20f, 0.11f), new Color(0.13f, 0.24f, 0.12f),
+                new Color(0.16f, 0.27f, 0.14f), new Color(0.09f, 0.18f, 0.12f),
+                new Color(0.18f, 0.29f, 0.16f)
+            };
+            treeGreens = new Material[greens.Length];
+            for (int i = 0; i < greens.Length; i++)
+            {
+                treeGreens[i] = Flat(greens[i]);
+                treeGreens[i].SetFloat("_Glossiness", 0.04f);
+                treeGreens[i].SetFloat("_Metallic", 0f);
+            }
+            trunkMaterial = Flat(new Color(0.22f, 0.17f, 0.12f));
+            trunkMaterial.SetFloat("_Glossiness", 0.05f);
+            trunkMaterial.SetFloat("_Metallic", 0f);
+            canopyMeshes = new[] { BlobMesh(1.7f), BlobMesh(4.3f), BlobMesh(8.9f) };
+        }
+
+        // Irregular low-poly sphere (vertex-noise displaced) so canopies
+        // have a broken, leafy silhouette instead of a smooth lollipop.
+        private static Mesh BlobMesh(float seed)
+        {
+            const int lon = 10;
+            const int lat = 7;
+            Vector3[] verts = new Vector3[(lat + 1) * (lon + 1)];
+            Vector2[] uvs = new Vector2[verts.Length];
+            for (int j = 0; j <= lat; j++)
+            {
+                float phi = j / (float)lat * Mathf.PI;
+                for (int i = 0; i <= lon; i++)
+                {
+                    float theta = i / (float)lon * Mathf.PI * 2f;
+                    Vector3 dir = new Vector3(
+                        Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi),
+                        Mathf.Sin(phi) * Mathf.Sin(theta));
+                    float bump = 0.82f + Hash01(seed + j * 13.1f +
+                        (i % lon) * 7.7f) * 0.38f;
+                    int idx = j * (lon + 1) + i;
+                    verts[idx] = dir * (0.5f * bump);
+                    uvs[idx] = new Vector2(i / (float)lon, j / (float)lat);
+                }
+            }
+            int[] tris = new int[lat * lon * 6];
+            int o = 0;
+            for (int j = 0; j < lat; j++)
+            for (int i = 0; i < lon; i++)
+            {
+                int a = j * (lon + 1) + i;
+                int b = a + 1;
+                int c = a + lon + 1;
+                int d = c + 1;
+                tris[o++] = a; tris[o++] = b; tris[o++] = c;
+                tris[o++] = b; tris[o++] = d; tris[o++] = c;
+            }
+            Mesh mesh = new Mesh { name = "Canopy Blob" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static void Tree(Transform parent, Vector3 pos, float scale)
         {
+            EnsureTreeAssets();
+            float seed = pos.x * 3.17f + pos.z * 5.71f;
+            float trunkH = (3.1f + Hash01(seed + 1f) * 1.7f) * scale;
             GameObject trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             trunk.name = "Tree Trunk";
             trunk.transform.SetParent(parent, false);
-            trunk.transform.position = pos + Vector3.up * 2f * scale;
-            trunk.transform.localScale = new Vector3(0.5f, 2f, 0.5f) * scale;
-            trunk.GetComponent<MeshRenderer>().sharedMaterial =
-                Flat(new Color(0.32f, 0.22f, 0.14f));
+            trunk.transform.position = pos + Vector3.up * trunkH * 0.5f;
+            trunk.transform.localScale =
+                new Vector3(0.34f * scale, trunkH * 0.5f, 0.34f * scale);
+            trunk.GetComponent<MeshRenderer>().sharedMaterial = trunkMaterial;
             Object.Destroy(trunk.GetComponent<Collider>());
 
-            Color[] greens =
+            // 3-5 offset blobs clustered around the crown (not stacked
+            // in a tower), varied size/height/tone per blob.
+            int blobs = 3 + Mathf.FloorToInt(Hash01(seed + 2f) * 3f);
+            float crownY = trunkH + 1.15f * scale;
+            for (int i = 0; i < blobs; i++)
             {
-                new Color(0.14f, 0.32f, 0.16f), new Color(0.19f, 0.38f, 0.19f),
-                new Color(0.24f, 0.43f, 0.22f), new Color(0.11f, 0.27f, 0.17f)
-            };
-            for (int i = 0; i < 4; i++)
-            {
-                GameObject canopy = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                canopy.name = "Tree Canopy";
+                float h1 = Hash01(seed + 10f + i * 3.3f);
+                float h2 = Hash01(seed + 20f + i * 4.1f);
+                float h3 = Hash01(seed + 30f + i * 5.3f);
+                float angle = h1 * Mathf.PI * 2f;
+                float spread = i == 0 ? 0f : (1.1f + h2 * 1.5f) * scale;
+                GameObject canopy = new GameObject("Tree Canopy");
                 canopy.transform.SetParent(parent, false);
                 canopy.transform.position = pos + new Vector3(
-                    Random.Range(-1.4f, 1.4f), (4.2f + i * 1.05f) * scale,
-                    Random.Range(-1.4f, 1.4f));
-                float w = (3.9f - i * 0.65f) * scale;
+                    Mathf.Cos(angle) * spread,
+                    crownY + (i == 0 ? 0.55f * scale
+                                     : (h3 - 0.45f) * 1.9f * scale),
+                    Mathf.Sin(angle) * spread);
+                canopy.transform.localRotation = Quaternion.Euler(
+                    h2 * 40f - 20f, h1 * 360f, h3 * 40f - 20f);
+                float w = (i == 0 ? 4.6f : 2.7f + h2 * 1.9f) * scale;
                 canopy.transform.localScale = new Vector3(
-                    w * Random.Range(0.85f, 1.15f), w * 0.78f,
-                    w * Random.Range(0.85f, 1.15f));
-                canopy.GetComponent<MeshRenderer>().sharedMaterial =
-                    Flat(greens[Random.Range(0, greens.Length)]);
-                Object.Destroy(canopy.GetComponent<Collider>());
+                    w, w * (0.66f + h3 * 0.22f), w * (0.82f + h1 * 0.36f));
+                canopy.AddComponent<MeshFilter>().sharedMesh =
+                    canopyMeshes[Mathf.FloorToInt(h3 * canopyMeshes.Length) %
+                                 canopyMeshes.Length];
+                MeshRenderer renderer = canopy.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial =
+                    treeGreens[Mathf.FloorToInt(h1 * treeGreens.Length) %
+                               treeGreens.Length];
+                renderer.shadowCastingMode =
+                    UnityEngine.Rendering.ShadowCastingMode.On;
             }
         }
 
@@ -811,14 +989,16 @@ namespace F1ManagerPrototype
             Random.InitState(23);
             const int s = 512;
             Color[,] dots = new Color[s / 4, s / 4];
-            // Muted, realistic clothing colours — no toy primaries.
+            // Bright, high-contrast clothing with plenty of light/white
+            // shirts so the banks read as a sunlit crowd from distance.
             Color[] palette =
             {
-                new Color(0.88f, 0.87f, 0.85f), new Color(0.55f, 0.16f, 0.18f),
-                new Color(0.20f, 0.28f, 0.48f), new Color(0.72f, 0.60f, 0.28f),
-                new Color(0.16f, 0.16f, 0.19f), new Color(0.78f, 0.62f, 0.50f),
-                new Color(0.28f, 0.42f, 0.34f), new Color(0.62f, 0.38f, 0.24f),
-                new Color(0.45f, 0.47f, 0.52f), new Color(0.30f, 0.32f, 0.40f)
+                new Color(0.97f, 0.96f, 0.94f), new Color(0.97f, 0.96f, 0.94f),
+                new Color(0.92f, 0.88f, 0.80f), new Color(0.80f, 0.14f, 0.16f),
+                new Color(0.22f, 0.36f, 0.72f), new Color(0.95f, 0.76f, 0.24f),
+                new Color(0.92f, 0.62f, 0.52f), new Color(0.30f, 0.62f, 0.52f),
+                new Color(0.96f, 0.52f, 0.20f), new Color(0.62f, 0.72f, 0.88f),
+                new Color(0.24f, 0.24f, 0.30f), new Color(0.85f, 0.30f, 0.42f)
             };
             for (int y = 0; y < s / 4; y++)
             for (int x = 0; x < s / 4; x++)
@@ -826,16 +1006,16 @@ namespace F1ManagerPrototype
             crowdTexture = MakeTexture(s, (x, y) =>
             {
                 // Seat rows, stair aisles and a horizontal walkway.
-                if (y % 128 < 12) return new Color(0.40f, 0.43f, 0.50f);
-                if (x % 128 < 14) return new Color(0.34f, 0.37f, 0.44f);
-                if (y % 32 < 3) return new Color(0.28f, 0.30f, 0.36f);
+                if (y % 128 < 12) return new Color(0.62f, 0.66f, 0.74f);
+                if (x % 128 < 14) return new Color(0.52f, 0.56f, 0.65f);
+                if (y % 32 < 3) return new Color(0.42f, 0.45f, 0.52f);
                 Color c = dots[x / 4, y / 4];
                 // Head dot above shoulders in each seat cell.
                 int cellY = y % 32;
                 int cellX = x % 16;
                 if (cellY > 20 && cellY < 29 && cellX > 4 && cellX < 12)
-                    c = new Color(0.80f, 0.64f, 0.52f);
-                float shade = 0.80f + (y % 32) / 32f * 0.20f;
+                    c = new Color(0.90f, 0.72f, 0.58f);
+                float shade = 0.92f + (y % 32) / 32f * 0.13f;
                 return c * shade;
             });
             return crowdTexture;
@@ -881,26 +1061,33 @@ namespace F1ManagerPrototype
             Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, true);
             Color light = Color.Lerp(baseColor, Color.white, 0.75f);
             Color dark = Color.Lerp(baseColor, Color.black, 0.45f);
+            // On pale/white boards the graphics must be dark ink, or the
+            // white logo/text vanishes into the field.
+            bool pale = baseColor.r * 0.3f + baseColor.g * 0.59f +
+                        baseColor.b * 0.11f > 0.68f;
+            Color ink = pale ? new Color(0.08f, 0.14f, 0.38f) : Color.white;
+            Color subInk = pale ? new Color(0.82f, 0.07f, 0.10f) : light;
+            Color logoField = pale ? new Color(0.82f, 0.07f, 0.10f) : Color.white;
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
                 Color c = baseColor;
                 float diag = (x - y * 0.8f) / w;
-                if (diag > 0.72f) c = dark;
-                else if (diag > 0.66f) c = light;
+                if (diag > 0.72f) c = pale ? ink : dark;
+                else if (diag > 0.66f) c = subInk;
                 // Logo block.
                 if (x > 36 && x < 132 && y > 68 && y < 188)
                 {
-                    c = Color.white;
+                    c = logoField;
                     if (x > 56 && x < 112 && y > 96 && y < 160 &&
                         ((x - 56) / 18) % 2 == 0)
-                        c = baseColor;
+                        c = Color.white;
                 }
                 // Headline text bars.
                 if (y > 88 && y < 132 && x > 164 && x < 456 && ((x - 164) / 26) % 2 == 0)
-                    c = Color.white;
+                    c = ink;
                 if (y > 152 && y < 180 && x > 164 && x < 380 && ((x - 164) / 18) % 2 == 0)
-                    c = light;
+                    c = subInk;
                 tex.SetPixel(x, y, c);
             }
             tex.wrapMode = TextureWrapMode.Repeat;
@@ -916,44 +1103,57 @@ namespace F1ManagerPrototype
         // fictional sponsors), the strong horizontal lines of the reference.
         private static void BuildAdBoardLining(Transform parent, TrackData data)
         {
+            // One bold graphic per board (no tiling), shared materials.
             Material[] mats =
             {
-                MaterialWithTexture(BillboardTexture(new Color(0.78f, 0.06f, 0.09f)), 2f, 1f, 0.55f),
-                MaterialWithTexture(BillboardTexture(new Color(0.92f, 0.92f, 0.90f)), 2f, 1f, 0.55f),
-                MaterialWithTexture(BillboardTexture(new Color(0.07f, 0.12f, 0.30f)), 2f, 1f, 0.55f)
+                MaterialWithTexture(BillboardTexture(new Color(0.82f, 0.06f, 0.09f)), 1f, 1f, 0.5f),
+                MaterialWithTexture(BillboardTexture(new Color(0.96f, 0.96f, 0.94f)), 1f, 1f, 0.5f),
+                MaterialWithTexture(BillboardTexture(new Color(0.07f, 0.12f, 0.34f)), 1f, 1f, 0.5f)
             };
-            int count = Mathf.FloorToInt(data.Length / 23f);
+            const float spacing = 22f;
+            int count = Mathf.FloorToInt(data.Length / spacing);
             for (int i = 0; i < count; i++)
             {
                 Vector3 pos, tangent;
-                data.Sample(i * 23f, out pos, out tangent);
+                data.Sample(i * spacing, out pos, out tangent);
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
                 float yaw = Mathf.Atan2(tangent.x, tangent.z) * Mathf.Rad2Deg;
                 for (int sgn = -1; sgn <= 1; sgn += 2)
                 {
                     // Skip the pit-lane frontage so garage doors stay clear.
-                    Vector3 bp = pos + side * (10.4f * sgn);
+                    Vector3 bp = pos + side * (10.2f * sgn);
                     if (bp.z > 10f && bp.z < 22f && bp.x > -45f && bp.x < 95f)
                         continue;
-                    Box(parent, "Ad Board", bp + Vector3.up * 0.58f,
-                        new Vector3(0.35f, 1.16f, 22.4f), yaw,
+                    // Near-continuous run (0.3 gap) both sides, taller
+                    // than before, colour phase offset across the track.
+                    Box(parent, "Ad Board", bp + Vector3.up * 0.68f,
+                        new Vector3(0.35f, 1.36f, spacing - 0.3f), yaw,
                         mats[(i + (sgn > 0 ? 1 : 0)) % mats.Length]);
                 }
             }
         }
 
-        // Suzuka-style Ferris wheel landmark, left background beyond the
-        // esses, slowly turning; cabins stay upright.
+        // Suzuka-style Ferris wheel landmark, slowly turning, cabins
+        // upright. Placed east beyond Turn 1 so it sits in the left
+        // background of the main-straight chase view (the old spot
+        // beyond the esses was ~55 degrees off-axis behind the pit
+        // building). Yaw turns the wheel face toward the straight.
         private static void BuildFerrisWheel(Transform parent)
         {
             GameObject root = new GameObject("Ferris Wheel");
             root.transform.SetParent(parent, false);
-            root.transform.position = new Vector3(150f, 0f, 215f);
-            root.transform.rotation = Quaternion.Euler(0f, 18f, 0f);
-            const float radius = 33f;
-            const float hubHeight = 39f;
-            Material steel = Flat(new Color(0.82f, 0.84f, 0.88f));
-            Material steelDark = Flat(new Color(0.42f, 0.45f, 0.52f));
+            root.transform.position = new Vector3(295f, 0f, 85f);
+            root.transform.rotation = Quaternion.Euler(0f, 72f, 0f);
+            const float radius = 44f;
+            const float hubHeight = 52f;
+            // Pale steel with a slight emission lift so the rim reads
+            // as a bright silhouette against the sky.
+            Material steel = Flat(new Color(0.94f, 0.95f, 0.98f), "StandardEmission");
+            steel.EnableKeyword("_EMISSION");
+            steel.SetColor("_EmissionColor", new Color(0.22f, 0.23f, 0.25f));
+            Material steelDark = Flat(new Color(0.55f, 0.58f, 0.65f), "StandardEmission");
+            steelDark.EnableKeyword("_EMISSION");
+            steelDark.SetColor("_EmissionColor", new Color(0.10f, 0.11f, 0.12f));
 
             GameObject wheel = new GameObject("Wheel");
             wheel.transform.SetParent(root.transform, false);
@@ -967,29 +1167,29 @@ namespace F1ManagerPrototype
                 float a2 = (i + 1) / (float)segments * Mathf.PI * 2f;
                 Vector3 p1 = new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f);
                 Vector3 p2 = new Vector3(Mathf.Cos(a2) * radius, Mathf.Sin(a2) * radius, 0f);
-                Beam(wheel.transform, p1, p2, 0.55f, steel);
-                Beam(wheel.transform, Vector3.zero, p1, 0.22f, steelDark);
+                Beam(wheel.transform, p1, p2, 0.75f, steel);
+                Beam(wheel.transform, Vector3.zero, p1, 0.30f, steelDark);
                 // Inner rim ring for structure depth.
                 Vector3 q1 = p1 * 0.82f;
                 Vector3 q2 = p2 * 0.82f;
-                Beam(wheel.transform, q1, q2, 0.28f, steelDark);
+                Beam(wheel.transform, q1, q2, 0.38f, steelDark);
             }
             // Hub.
             GameObject hub = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             hub.name = "Wheel Hub";
             hub.transform.SetParent(wheel.transform, false);
             hub.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            hub.transform.localScale = new Vector3(3.2f, 1.6f, 3.2f);
+            hub.transform.localScale = new Vector3(4.2f, 2.0f, 4.2f);
             hub.GetComponent<MeshRenderer>().sharedMaterial = steelDark;
             Object.Destroy(hub.GetComponent<Collider>());
 
             // Cabins (kept upright by the spinner).
             Color[] cabinColors =
             {
-                new Color(0.78f, 0.14f, 0.16f), new Color(0.92f, 0.90f, 0.86f),
-                new Color(0.16f, 0.30f, 0.58f), new Color(0.85f, 0.62f, 0.18f)
+                new Color(0.88f, 0.16f, 0.18f), new Color(0.97f, 0.96f, 0.93f),
+                new Color(0.20f, 0.38f, 0.72f), new Color(0.95f, 0.70f, 0.20f)
             };
-            const int cabins = 14;
+            const int cabins = 16;
             Transform[] cabinTransforms = new Transform[cabins];
             float[] cabinAngles = new float[cabins];
             for (int i = 0; i < cabins; i++)
@@ -998,25 +1198,25 @@ namespace F1ManagerPrototype
                 cabinAngles[i] = a;
                 GameObject cabin = new GameObject("Cabin");
                 cabin.transform.SetParent(root.transform, false);
-                Box(cabin.transform, "Cabin Body", new Vector3(0f, -2.2f, 0f),
-                    new Vector3(3.4f, 3.0f, 3.0f), 0f,
+                Box(cabin.transform, "Cabin Body", new Vector3(0f, -2.8f, 0f),
+                    new Vector3(4.4f, 3.8f, 3.8f), 0f,
                     Flat(cabinColors[i % cabinColors.Length]));
-                Box(cabin.transform, "Cabin Glass", new Vector3(0f, -1.7f, 0f),
-                    new Vector3(3.55f, 1.1f, 3.15f), 0f,
-                    Flat(new Color(0.20f, 0.30f, 0.42f)));
-                Box(cabin.transform, "Cabin Hanger", new Vector3(0f, -0.4f, 0f),
-                    new Vector3(0.3f, 1.2f, 0.3f), 0f, steelDark);
+                Box(cabin.transform, "Cabin Glass", new Vector3(0f, -2.1f, 0f),
+                    new Vector3(4.6f, 1.4f, 4.0f), 0f,
+                    Flat(new Color(0.45f, 0.62f, 0.78f)));
+                Box(cabin.transform, "Cabin Hanger", new Vector3(0f, -0.5f, 0f),
+                    new Vector3(0.35f, 1.5f, 0.35f), 0f, steelDark);
                 cabinTransforms[i] = cabin.transform;
             }
             // Support legs + base.
-            Beam(root.transform, new Vector3(-13f, 0f, 0f),
-                new Vector3(0f, hubHeight, 0f), 1.1f, steel);
-            Beam(root.transform, new Vector3(13f, 0f, 0f),
-                new Vector3(0f, hubHeight, 0f), 1.1f, steel);
-            Beam(root.transform, new Vector3(0f, 0f, -9f),
-                new Vector3(0f, hubHeight, 0f), 0.8f, steelDark);
+            Beam(root.transform, new Vector3(-18f, 0f, 0f),
+                new Vector3(0f, hubHeight, 0f), 1.4f, steel);
+            Beam(root.transform, new Vector3(18f, 0f, 0f),
+                new Vector3(0f, hubHeight, 0f), 1.4f, steel);
+            Beam(root.transform, new Vector3(0f, 0f, -12f),
+                new Vector3(0f, hubHeight, 0f), 1.0f, steelDark);
             Box(root.transform, "Wheel Base", new Vector3(0f, 1.2f, 0f),
-                new Vector3(30f, 2.4f, 14f), 0f, Flat(new Color(0.66f, 0.65f, 0.62f)));
+                new Vector3(40f, 2.4f, 18f), 0f, Flat(new Color(0.74f, 0.73f, 0.70f)));
 
             FerrisWheelSpinner spinner = root.AddComponent<FerrisWheelSpinner>();
             spinner.Wheel = wheel.transform;
@@ -1043,6 +1243,97 @@ namespace F1ManagerPrototype
             Object.Destroy(go.GetComponent<Collider>());
         }
 
+        // Soft clouds: crossed pairs of transparent quads with a
+        // gaussian-puff alpha texture, high above the circuit. One
+        // shared material/texture; 11 clouds x 2 quads is cheap and
+        // reads billboard-soft from the straight and the esses alike.
+        private static void BuildClouds(Transform parent)
+        {
+            Material mat = NewStandardMaterial("StandardTransparent");
+            mat.mainTexture = CloudTexture();
+            mat.color = new Color(1f, 1f, 1f, 0.92f);
+            mat.SetFloat("_Glossiness", 0f);
+            mat.SetFloat("_Metallic", 0f);
+            mat.SetFloat("_Cull", 0f);
+            mat.SetFloat("_Mode", 3f);
+            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_ALPHABLEND_ON");
+            mat.renderQueue = 2900;
+
+            Random.InitState(4242);
+            for (int i = 0; i < 11; i++)
+            {
+                Vector3 center = new Vector3(
+                    Random.Range(-320f, 520f), Random.Range(118f, 175f),
+                    Random.Range(-260f, 420f));
+                // Keep a few clouds in the main-straight backdrop.
+                if (i < 3)
+                    center = new Vector3(260f + i * 150f,
+                        128f + i * 16f, 40f + i * 85f);
+                float w = Random.Range(95f, 165f);
+                float h = w * Random.Range(0.26f, 0.34f);
+                float yaw = Random.Range(0f, 180f);
+                for (int k = 0; k < 2; k++)
+                {
+                    GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    quad.name = "Cloud";
+                    quad.transform.SetParent(parent, false);
+                    quad.transform.position = center;
+                    quad.transform.rotation =
+                        Quaternion.Euler(0f, yaw + k * 90f, 0f);
+                    quad.transform.localScale = new Vector3(w, h, 1f);
+                    MeshRenderer renderer = quad.GetComponent<MeshRenderer>();
+                    renderer.sharedMaterial = mat;
+                    renderer.shadowCastingMode =
+                        UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                    Object.Destroy(quad.GetComponent<Collider>());
+                }
+            }
+        }
+
+        private static Texture2D cloudTexture;
+
+        private static Texture2D CloudTexture()
+        {
+            if (cloudTexture != null) return cloudTexture;
+            const int w = 256;
+            const int h = 128;
+            // Puff centres (x, y, radius) in texture space.
+            float[,] puffs =
+            {
+                { 0.30f, 0.42f, 0.20f }, { 0.46f, 0.55f, 0.26f },
+                { 0.62f, 0.48f, 0.23f }, { 0.76f, 0.40f, 0.17f },
+                { 0.38f, 0.34f, 0.16f }, { 0.56f, 0.36f, 0.18f }
+            };
+            cloudTexture = new Texture2D(w, h, TextureFormat.RGBA32, true);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)w;
+                float v = y / (float)h;
+                float density = 0f;
+                for (int p = 0; p < puffs.GetLength(0); p++)
+                {
+                    float dx = (u - puffs[p, 0]) / puffs[p, 2];
+                    float dy = (v - puffs[p, 1]) / (puffs[p, 2] * 0.62f);
+                    density += Mathf.Exp(-(dx * dx + dy * dy) * 2.4f);
+                }
+                float alpha = Mathf.Clamp01((density - 0.22f) * 1.5f);
+                // Bright tops, faint warm-grey bellies.
+                Color c = Color.Lerp(new Color(0.86f, 0.87f, 0.90f),
+                    Color.white, Mathf.Clamp01(v * 1.3f));
+                c.a = alpha * 0.88f;
+                cloudTexture.SetPixel(x, y, c);
+            }
+            cloudTexture.wrapMode = TextureWrapMode.Clamp;
+            cloudTexture.filterMode = FilterMode.Trilinear;
+            cloudTexture.Apply();
+            return cloudTexture;
+        }
+
         private static Texture2D fenceTexture;
 
         private static Texture2D FenceTexture()
@@ -1056,8 +1347,8 @@ namespace F1ManagerPrototype
                 bool wire = (x % 8 < 1) || (y % 8 < 1) ||
                             ((x + y) % 16 < 1) || ((x - y + s) % 16 < 1);
                 fenceTexture.SetPixel(x, y, wire
-                    ? new Color(0.82f, 0.86f, 0.90f, 0.95f)
-                    : new Color(0.82f, 0.86f, 0.90f, 0.04f));
+                    ? new Color(0.30f, 0.33f, 0.38f, 0.95f)
+                    : new Color(0.30f, 0.33f, 0.38f, 0.03f));
             }
             fenceTexture.wrapMode = TextureWrapMode.Repeat;
             fenceTexture.Apply();
