@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace F1ManagerPrototype
 {
@@ -81,6 +82,7 @@ namespace F1ManagerPrototype
         private void Awake()
         {
             Application.targetFrameRate = 60;
+            Screen.orientation = ScreenOrientation.LandscapeLeft;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             SetupEnvironment();
             track = TrackBuilder.Build(transform);
@@ -338,6 +340,12 @@ namespace F1ManagerPrototype
             scaler.referenceResolution = new Vector2(1280f, 720f);
             scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
+            if (FindObjectOfType<EventSystem>() == null)
+            {
+                GameObject eventGo = new GameObject("EventSystem");
+                eventGo.AddComponent<EventSystem>();
+                eventGo.AddComponent<StandaloneInputModule>();
+            }
 
             // Timing tower (left).
             GameObject tower = Panel(canvasGo.transform, new Vector2(0f, 1f),

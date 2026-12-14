@@ -329,7 +329,7 @@ namespace F1ManagerPrototype
             float yaw = Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
             GameObject mesh = Box(parent, "Catch Fence",
                 mid + Vector3.up * 2.2f, new Vector3(0.08f, 4.4f, length), yaw, null);
-            Material mat = new Material(Shader.Find("Standard"));
+            Material mat = NewStandardMaterial("StandardTransparent");
             mat.color = new Color(0.75f, 0.80f, 0.85f, 0.28f);
             mat.SetFloat("_Mode", 3f);
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
@@ -419,9 +419,20 @@ namespace F1ManagerPrototype
             return go;
         }
 
-        public static Material Flat(Color color)
+        // Clone a Resources template material so the Standard shader (and its
+        // transparent/emission variants) is referenced by an asset and is not
+        // stripped from player builds. Shader.Find alone renders magenta.
+        public static Material NewStandardMaterial(string template = "StandardOpaque")
         {
-            Material mat = new Material(Shader.Find("Standard"));
+            Material source = Resources.Load<Material>(template);
+            if (source != null) return new Material(source);
+            Shader shader = Shader.Find("Standard");
+            return shader != null ? new Material(shader) : null;
+        }
+
+        public static Material Flat(Color color, string template = "StandardOpaque")
+        {
+            Material mat = NewStandardMaterial(template);
             mat.color = color;
             mat.SetFloat("_Glossiness", 0.35f);
             mat.SetFloat("_Metallic", 0.05f);
@@ -430,7 +441,7 @@ namespace F1ManagerPrototype
 
         private static Material MaterialWithTexture(Texture2D texture, float tiling)
         {
-            Material mat = new Material(Shader.Find("Standard"));
+            Material mat = NewStandardMaterial();
             mat.mainTexture = texture;
             mat.mainTextureScale = new Vector2(tiling, tiling);
             mat.SetFloat("_Glossiness", 0.25f);

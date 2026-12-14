@@ -129,7 +129,7 @@ namespace F1ManagerPrototype
                 GameObject lightGo = Part(root.transform, "Rain Light",
                     new Vector3(0f, 0.62f, -2.86f), new Vector3(0.12f, 0.22f, 0.05f),
                     Vector3.zero, null);
-                Material rain = TrackBuilder.Flat(new Color(0.9f, 0.05f, 0.05f));
+                Material rain = TrackBuilder.Flat(new Color(0.9f, 0.05f, 0.05f), "StandardEmission");
                 rain.EnableKeyword("_EMISSION");
                 rain.SetColor("_EmissionColor", new Color(0.9f, 0.03f, 0.03f));
                 lightGo.GetComponent<MeshRenderer>().sharedMaterial = rain;
@@ -139,7 +139,7 @@ namespace F1ManagerPrototype
 
         private static Material Paint(Color color)
         {
-            Material mat = new Material(Shader.Find("Standard"));
+            Material mat = TrackBuilder.NewStandardMaterial();
             mat.color = color;
             mat.SetFloat("_Metallic", 0.25f);
             mat.SetFloat("_Glossiness", 0.85f);
