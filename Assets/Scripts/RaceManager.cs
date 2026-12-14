@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 namespace F1ManagerPrototype
 {
     public enum PaceMode { Attack, Balanced, SaveTyres }
-    public enum CameraMode { Chase, Broadcast, Onboard }
+    public enum CameraMode { Chase, Broadcast, Onboard, Helicopter }
 
     public class Racer
     {
@@ -25,6 +25,8 @@ namespace F1ManagerPrototype
         public Transform Root;
         public Transform[] Wheels;
         public int Position;
+        public float WheelAngle;
+        public float PrevSpeed;
     }
 
     /// <summary>
@@ -58,6 +60,24 @@ namespace F1ManagerPrototype
         private int lastScreenHeight;
         private Texture2D minimapTexture;
         private Color32[] minimapBase;
+        private RectTransform towerRt;
+        private RectTransform heroRt;
+        private RectTransform mapRt;
+        private RectTransform barRt;
+        private RectTransform radioRt;
+        private RectTransform modeRt;
+        private Image rpmFill;
+        private Text drsText;
+        private Text sectorText;
+        private RectTransform sectorRt;
+        private RawImage sunGlare;
+        private static readonly Vector3 SunDirection =
+            new Vector3(0.90f, 0.26f, -0.34f).normalized;
+        private bool layoutPortrait;
+        private bool layoutInit;
+        private Vector3 broadcastLook;
+        private bool broadcastInit;
+        private GridLayoutGroup orderGrid;
 
         private static readonly string[] TeamNames =
         {
@@ -75,12 +95,12 @@ namespace F1ManagerPrototype
 
         private static readonly Color[] TeamColors =
         {
-            new Color(1.00f, 0.48f, 0.05f), new Color(0.85f, 0.02f, 0.05f),
-            new Color(0.05f, 0.08f, 0.35f), new Color(0.75f, 0.78f, 0.80f),
-            new Color(0.00f, 0.35f, 0.25f), new Color(0.05f, 0.25f, 0.85f),
-            new Color(0.05f, 0.35f, 0.95f), new Color(0.25f, 0.45f, 1.00f),
-            new Color(0.55f, 0.55f, 0.58f), new Color(0.90f, 0.90f, 0.90f),
-            new Color(0.08f, 0.08f, 0.10f)
+            new Color(0.92f, 0.45f, 0.08f), new Color(0.78f, 0.04f, 0.07f),
+            new Color(0.07f, 0.10f, 0.32f), new Color(0.62f, 0.66f, 0.68f),
+            new Color(0.02f, 0.32f, 0.24f), new Color(0.08f, 0.24f, 0.72f),
+            new Color(0.08f, 0.30f, 0.78f), new Color(0.24f, 0.42f, 0.88f),
+            new Color(0.48f, 0.48f, 0.51f), new Color(0.84f, 0.84f, 0.84f),
+            new Color(0.10f, 0.10f, 0.12f)
         };
 
         private void Awake()
@@ -90,9 +110,13 @@ namespace F1ManagerPrototype
             // freeze the player when the phone rotates. The HUD adapts to
             // portrait/landscape instead (see AdaptHudToScreen).
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
-            QualitySettings.antiAliasing = 2;
-            QualitySettings.shadowDistance = 240f;
-            QualitySettings.shadowCascades = 2;
+            QualitySettings.antiAliasing = 4;
+            QualitySettings.shadowDistance = 260f;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            QualitySettings.pixelLightCount = 1;
+            QualitySettings.lodBias = 1.4f;
             SetupEnvironment();
             track = TrackBuilder.Build(transform);
             CreateRacers();
@@ -104,26 +128,27 @@ namespace F1ManagerPrototype
         {
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.66f, 0.79f, 0.92f);
-            RenderSettings.fogStartDistance = 300f;
-            RenderSettings.fogEndDistance = 950f;
+            // Golden hour: warm haze swallowing the far end of the circuit.
+            RenderSettings.fogColor = new Color(0.93f, 0.76f, 0.57f);
+            RenderSettings.fogStartDistance = 170f;
+            RenderSettings.fogEndDistance = 780f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.88f);
-            RenderSettings.ambientEquatorColor = new Color(0.52f, 0.56f, 0.60f);
-            RenderSettings.ambientGroundColor = new Color(0.30f, 0.36f, 0.28f);
-            RenderSettings.ambientIntensity = 1.05f;
+            RenderSettings.ambientSkyColor = new Color(0.88f, 0.72f, 0.58f);
+            RenderSettings.ambientEquatorColor = new Color(0.72f, 0.60f, 0.50f);
+            RenderSettings.ambientGroundColor = new Color(0.36f, 0.32f, 0.24f);
+            RenderSettings.ambientIntensity = 0.95f;
             // Procedural sky/ground cubemap so glossy paint has something
             // to reflect (no reflection probe cost at runtime).
             RenderSettings.defaultReflectionMode =
                 UnityEngine.Rendering.DefaultReflectionMode.Custom;
             RenderSettings.customReflection = MakeSkyCubemap();
-            RenderSettings.reflectionIntensity = 1.15f;
+            RenderSettings.reflectionIntensity = 1.30f;
 
             GameObject camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
             cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.42f, 0.66f, 0.93f);
+            cam.backgroundColor = new Color(0.97f, 0.81f, 0.60f);
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 1200f;
             cam.fieldOfView = 66f;
@@ -132,13 +157,15 @@ namespace F1ManagerPrototype
             GameObject sunGo = new GameObject("Sun");
             Light sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.5f;
-            sun.color = new Color(1f, 0.97f, 0.90f);
+            sun.intensity = 1.95f;
+            sun.color = new Color(1f, 0.72f, 0.44f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.85f;
+            sun.shadowStrength = 0.92f;
             sun.shadowBias = 0.03f;
             sun.shadowNormalBias = 0.25f;
-            sunGo.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
+            // Low sun ahead of the main straight: long shadows toward camera,
+            // warm rim light on the cars, like the reference screenshot.
+            sunGo.transform.rotation = Quaternion.Euler(15f, -102f, 0f);
         }
 
         private static Cubemap MakeSkyCubemap()
@@ -153,18 +180,18 @@ namespace F1ManagerPrototype
                 {
                     float v = y / (float)(size - 1);
                     Color c;
-                    if (face == 2) c = new Color(0.45f, 0.68f, 0.95f);       // up
-                    else if (face == 3) c = new Color(0.22f, 0.30f, 0.20f);  // down
+                    if (face == 2) c = new Color(0.62f, 0.66f, 0.78f);       // up
+                    else if (face == 3) c = new Color(0.30f, 0.27f, 0.19f);  // down
                     else
-                        c = Color.Lerp(new Color(0.30f, 0.38f, 0.30f),
-                            new Color(0.55f, 0.75f, 0.96f),
+                        c = Color.Lerp(new Color(0.45f, 0.38f, 0.28f),
+                            new Color(0.98f, 0.80f, 0.58f),
                             Mathf.Clamp01(v * 1.4f - 0.15f));
                     // Sun glint on one side face for paint highlights.
                     if (face == 0)
                     {
                         float d = Vector2.Distance(
                             new Vector2(x, y), new Vector2(size * 0.72f, size * 0.78f));
-                        if (d < size * 0.16f) c = Color.Lerp(c, Color.white, 0.85f);
+                        if (d < size * 0.22f) c = Color.Lerp(c, new Color(1f, 0.82f, 0.55f), 0.92f);
                     }
                     pixels[y * size + x] = c;
                 }
@@ -325,13 +352,38 @@ namespace F1ManagerPrototype
                 Vector3 tangent;
                 track.Sample(r.Distance, out pos, out tangent);
                 Vector3 side = new Vector3(tangent.z, 0f, -tangent.x);
-                r.Root.position = pos + side * r.Lateral + Vector3.up * 0.02f;
+                // Body language: pitch under accel/braking, roll and a
+                // slight yaw slip through corners, tiny ride-height bob.
+                float accel = dt > 0.0001f ? (r.SpeedKmh - r.PrevSpeed) / dt : 0f;
+                r.PrevSpeed = r.SpeedKmh;
+                float curvature = track.CurvatureAhead(r.Distance + 18f);
+                Vector3 aheadPos;
+                Vector3 aheadTangent;
+                track.Sample(r.Distance + 30f, out aheadPos, out aheadTangent);
+                float turnSign = Mathf.Sign(Vector3.Cross(tangent, aheadTangent).y);
+                float speed01 = Mathf.Clamp01(r.SpeedKmh / 320f);
+                float pitch = Mathf.Clamp(-accel * 0.012f, -1.6f, 2.2f);
+                float roll = turnSign * Mathf.Clamp01(curvature * 2.2f) * 2.4f * speed01;
+                float bob = Mathf.Sin(r.Distance * 0.55f + r.Position * 2.1f) *
+                            0.012f * speed01;
+                r.Root.position = pos + side * r.Lateral +
+                                  Vector3.up * (0.02f + bob);
                 if (tangent.sqrMagnitude > 0.001f)
-                    r.Root.rotation = Quaternion.LookRotation(tangent, Vector3.up);
+                {
+                    Quaternion heading = Quaternion.LookRotation(tangent, Vector3.up);
+                    r.Root.rotation = heading *
+                        Quaternion.Euler(pitch, turnSign * curvature * 2.0f, roll);
+                }
 
-                float wheelSpin = r.SpeedKmh / 3.6f / 0.36f * Mathf.Rad2Deg * dt;
-                foreach (Transform wheel in r.Wheels)
-                    wheel.Rotate(Vector3.right, wheelSpin, Space.Self);
+                r.WheelAngle += r.SpeedKmh / 3.6f / 0.36f * Mathf.Rad2Deg * dt;
+                float steer = turnSign * Mathf.Clamp01(curvature * 2.4f) * 17f;
+                for (int i = 0; i < r.Wheels.Length; i++)
+                {
+                    float yaw = i < 2 ? steer : 0f;
+                    r.Wheels[i].localRotation =
+                        Quaternion.Euler(0f, yaw, 0f) *
+                        Quaternion.Euler(r.WheelAngle, 0f, 0f);
+                }
             }
         }
 
@@ -340,32 +392,60 @@ namespace F1ManagerPrototype
             Racer hero = Hero();
             Vector3 heroPos = hero.Root.position;
             Vector3 forward = hero.Root.forward;
+            forward.y = 0f;
+            forward.Normalize();
             float speed01 = Mathf.Clamp01(hero.SpeedKmh / 320f);
+            float curvature = track.CurvatureAhead(hero.Distance + 25f);
 
             if (cameraMode == CameraMode.Chase)
             {
                 // Low, close chase like the reference footage / F1 26:
                 // car fills the lower frame, track rushes past the edges.
+                // Pulls back and rises a touch at top speed, banks gently
+                // into corners.
                 Vector3 side = new Vector3(forward.z, 0f, -forward.x);
-                Vector3 desired = heroPos - forward * 8.4f + side * 0.7f +
-                                  Vector3.up * 2.05f;
+                float back = 7.6f + speed01 * 1.7f;
+                float height = 1.82f + speed01 * 0.45f;
+                Vector3 desired = heroPos - forward * back + side * 0.65f +
+                                  Vector3.up * height;
                 cam.transform.position = Vector3.Lerp(
-                    cam.transform.position, desired, 1f - Mathf.Exp(-8f * dt));
-                Vector3 look = heroPos + forward * 15f + Vector3.up * 0.75f;
-                look += Vector3.up * Mathf.Sin(Time.time * 29f) * 0.045f * speed01;
-                look += side * Mathf.Sin(Time.time * 23f) * 0.03f * speed01;
+                    cam.transform.position, desired, 1f - Mathf.Exp(-9f * dt));
+                Vector3 look = heroPos + forward * (13f + speed01 * 6f) +
+                               Vector3.up * 0.72f;
+                look += Vector3.up * Mathf.Sin(Time.time * 29f) * 0.035f * speed01;
+                look += side * Mathf.Sin(Time.time * 23f) * 0.024f * speed01;
                 cam.transform.LookAt(look);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 64f + speed01 * 18f, dt * 3f);
+                float bank = Mathf.Clamp01(curvature * 2.0f) * 2.2f;
+                cam.transform.Rotate(0f, 0f, bank * (hero.Lateral >= 0f ? 1f : -1f),
+                    Space.Self);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 62f + speed01 * 20f, dt * 3f);
+                broadcastInit = false;
             }
             else if (cameraMode == CameraMode.Onboard)
             {
-                cam.transform.position = heroPos + forward * 0.4f + Vector3.up * 1.25f;
-                cam.transform.LookAt(heroPos + forward * 40f + Vector3.up * 0.9f);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 74f + speed01 * 10f, dt * 3f);
+                // T-cam style: just above the airbox, halo in frame edges.
+                Vector3 side = new Vector3(forward.z, 0f, -forward.x);
+                cam.transform.position = heroPos + forward * -0.55f +
+                    side * 0.06f + Vector3.up * 1.42f +
+                    Vector3.up * Mathf.Sin(Time.time * 41f) * 0.008f * speed01;
+                cam.transform.LookAt(heroPos + forward * 42f + Vector3.up * 0.85f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 72f + speed01 * 12f, dt * 3f);
+                broadcastInit = false;
+            }
+            else if (cameraMode == CameraMode.Helicopter)
+            {
+                Vector3 side = new Vector3(forward.z, 0f, -forward.x);
+                Vector3 desired = heroPos - forward * 46f + side * 30f +
+                                  Vector3.up * 34f;
+                cam.transform.position = Vector3.Lerp(
+                    cam.transform.position, desired, 1f - Mathf.Exp(-2.2f * dt));
+                cam.transform.LookAt(heroPos + forward * 18f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 38f, dt * 3f);
+                broadcastInit = false;
             }
             else
             {
-                // Broadcast: fixed trackside cameras, pick the nearest viewpoint.
+                // Broadcast: fixed trackside cameras, smooth telephoto pan.
                 Vector3[] spots = track.BroadcastSpots;
                 Vector3 best = spots[0];
                 float bestDist = float.MaxValue;
@@ -374,9 +454,20 @@ namespace F1ManagerPrototype
                     float d = Vector3.Distance(s, heroPos);
                     if (d < bestDist) { bestDist = d; best = s; }
                 }
-                cam.transform.position = best;
-                cam.transform.LookAt(heroPos + Vector3.up * 0.8f);
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 31f, dt * 3f);
+                if (!broadcastInit || cam.transform.position != best)
+                {
+                    cam.transform.position = best;
+                    broadcastLook = heroPos + Vector3.up * 0.8f;
+                    broadcastInit = true;
+                }
+                Vector3 targetLook = heroPos + hero.Root.forward * 4f +
+                                     Vector3.up * 0.8f;
+                broadcastLook = Vector3.Lerp(broadcastLook, targetLook,
+                    1f - Mathf.Exp(-7f * dt));
+                cam.transform.LookAt(broadcastLook);
+                float dist = Vector3.Distance(best, heroPos);
+                float fov = Mathf.Clamp(2400f / Mathf.Max(30f, dist), 17f, 36f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, dt * 3f);
             }
         }
 
@@ -394,6 +485,64 @@ namespace F1ManagerPrototype
             float aspect = h > 0 ? w / (float)h : 1.78f;
             // Portrait: match width so panels fit; landscape: balanced.
             hudScaler.matchWidthOrHeight = aspect < 1f ? 0f : 0.5f;
+            bool portrait = aspect < 1.05f;
+            if (!layoutInit || portrait != layoutPortrait)
+            {
+                layoutInit = true;
+                layoutPortrait = portrait;
+                LayoutHud(portrait);
+            }
+        }
+
+        // Reposition panels so nothing overlaps in portrait (tower and
+        // minimap shrink, order bar wraps to two rows via narrower width).
+        private void LayoutHud(bool portrait)
+        {
+            if (towerRt == null) return;
+            if (portrait)
+            {
+                towerRt.sizeDelta = new Vector2(188f, 330f);
+                heroRt.sizeDelta = new Vector2(248f, 112f);
+                heroRt.anchoredPosition = new Vector2(-10f, 150f);
+                mapRt.sizeDelta = new Vector2(158f, 124f);
+                mapRt.anchoredPosition = new Vector2(10f, 150f);
+                radioRt.sizeDelta = new Vector2(500f, 44f);
+                barRt.sizeDelta = new Vector2(620f, 116f);
+                if (orderGrid != null)
+                {
+                    orderGrid.constraintCount = 4;
+                    orderGrid.cellSize = new Vector2(143f, 54f);
+                }
+                if (sectorRt != null)
+                {
+                    sectorRt.sizeDelta = new Vector2(176f, 48f);
+                    sectorRt.anchoredPosition = new Vector2(-10f, -66f);
+                }
+                modeRt.anchoredPosition = new Vector2(0f, 138f);
+                modeRt.sizeDelta = new Vector2(560f, 34f);
+            }
+            else
+            {
+                towerRt.sizeDelta = new Vector2(215f, 372f);
+                heroRt.sizeDelta = new Vector2(282f, 132f);
+                heroRt.anchoredPosition = new Vector2(-14f, 14f);
+                mapRt.sizeDelta = new Vector2(190f, 150f);
+                mapRt.anchoredPosition = new Vector2(14f, 96f);
+                radioRt.sizeDelta = new Vector2(560f, 44f);
+                barRt.sizeDelta = new Vector2(760f, 62f);
+                if (orderGrid != null)
+                {
+                    orderGrid.constraintCount = 7;
+                    orderGrid.cellSize = new Vector2(102f, 54f);
+                }
+                if (sectorRt != null)
+                {
+                    sectorRt.sizeDelta = new Vector2(210f, 54f);
+                    sectorRt.anchoredPosition = new Vector2(-14f, -72f);
+                }
+                modeRt.anchoredPosition = new Vector2(0f, 84f);
+                modeRt.sizeDelta = new Vector2(460f, 34f);
+            }
         }
 
         private void ToggleFullscreen()
@@ -448,6 +597,19 @@ namespace F1ManagerPrototype
             speedOverlay.color = new Color(1f, 1f, 1f, 0f);
             speedOverlay.raycastTarget = false;
             Stretch(speedOverlay.rectTransform, 0f);
+
+            // Warm sun glare, positioned on the sun each frame.
+            GameObject glareGo = new GameObject("Sun Glare");
+            glareGo.transform.SetParent(canvasGo.transform, false);
+            sunGlare = glareGo.AddComponent<RawImage>();
+            sunGlare.texture = GlareTexture();
+            sunGlare.color = new Color(1f, 0.80f, 0.52f, 0f);
+            sunGlare.raycastTarget = false;
+            RectTransform glareRt = sunGlare.rectTransform;
+            glareRt.anchorMin = new Vector2(0.5f, 0.5f);
+            glareRt.anchorMax = new Vector2(0.5f, 0.5f);
+            glareRt.pivot = new Vector2(0.5f, 0.5f);
+            glareRt.sizeDelta = new Vector2(760f, 760f);
             canvasGo.AddComponent<GraphicRaycaster>();
             if (FindObjectOfType<EventSystem>() == null)
             {
@@ -458,45 +620,90 @@ namespace F1ManagerPrototype
 
             // Timing tower (left).
             GameObject tower = Panel(canvasGo.transform, new Vector2(0f, 1f),
-                new Vector2(14f, -14f), new Vector2(205f, 360f));
+                new Vector2(14f, -14f), new Vector2(215f, 372f));
+            towerRt = tower.GetComponent<RectTransform>();
             timingText = Label(tower.transform, "", 17, TextAnchor.UpperLeft);
             Stretch(timingText.rectTransform, 10f);
 
             // Hero / speed block (bottom right, like the reference video).
             GameObject heroPanel = Panel(canvasGo.transform, new Vector2(1f, 0f),
-                new Vector2(-14f, 14f), new Vector2(268f, 124f));
-            heroText = Label(heroPanel.transform, "", 27, TextAnchor.MiddleRight);
+                new Vector2(-14f, 14f), new Vector2(282f, 132f));
+            heroRt = heroPanel.GetComponent<RectTransform>();
+            heroText = Label(heroPanel.transform, "", 38, TextAnchor.MiddleRight);
             Stretch(heroText.rectTransform, 10f);
+            // RPM bar + DRS indicator under the speed readout.
+            GameObject rpmBg = new GameObject("RPM Background");
+            rpmBg.transform.SetParent(heroPanel.transform, false);
+            RectTransform rpmBgRt = rpmBg.AddComponent<RectTransform>();
+            rpmBgRt.anchorMin = new Vector2(0f, 0f);
+            rpmBgRt.anchorMax = new Vector2(1f, 0f);
+            rpmBgRt.pivot = new Vector2(0.5f, 0f);
+            rpmBgRt.anchoredPosition = new Vector2(0f, 26f);
+            rpmBgRt.sizeDelta = new Vector2(-20f, 10f);
+            Image rpmBgImg = rpmBg.AddComponent<Image>();
+            rpmBgImg.color = new Color(1f, 1f, 1f, 0.16f);
+            rpmBgImg.raycastTarget = false;
+            GameObject rpmGo = new GameObject("RPM Fill");
+            rpmGo.transform.SetParent(rpmBg.transform, false);
+            RectTransform rpmRt = rpmGo.AddComponent<RectTransform>();
+            rpmRt.anchorMin = Vector2.zero;
+            rpmRt.anchorMax = Vector2.one;
+            rpmRt.offsetMin = Vector2.zero;
+            rpmRt.offsetMax = Vector2.zero;
+            rpmFill = rpmGo.AddComponent<Image>();
+            rpmFill.color = new Color(0.15f, 0.85f, 0.35f, 0.95f);
+            rpmFill.raycastTarget = false;
+            drsText = Label(heroPanel.transform, "", 17, TextAnchor.LowerRight);
+            RectTransform drsRt = drsText.rectTransform;
+            drsRt.anchorMin = new Vector2(0f, 0f);
+            drsRt.anchorMax = new Vector2(1f, 0f);
+            drsRt.pivot = new Vector2(0.5f, 0f);
+            drsRt.anchoredPosition = new Vector2(-10f, 2f);
+            drsRt.sizeDelta = new Vector2(-20f, 22f);
 
             // Minimap (bottom left).
             GameObject mapPanel = Panel(canvasGo.transform, new Vector2(0f, 0f),
                 new Vector2(14f, 96f), new Vector2(190f, 150f));
+            mapRt = mapPanel.GetComponent<RectTransform>();
+            // Bare outline minimap like the reference: near-transparent panel.
+            mapPanel.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.09f, 0.18f);
             GameObject mapGo = new GameObject("Minimap");
             mapGo.transform.SetParent(mapPanel.transform, false);
             minimap = mapGo.AddComponent<RawImage>();
             Stretch(minimap.rectTransform, 6f);
             BuildMinimapBase();
 
+            // Sector time (top right, under the fullscreen button).
+            GameObject sectorPanel = Panel(canvasGo.transform, new Vector2(1f, 1f),
+                new Vector2(-14f, -72f), new Vector2(210f, 54f));
+            sectorRt = sectorPanel.GetComponent<RectTransform>();
+            sectorText = Label(sectorPanel.transform, "", 24, TextAnchor.MiddleCenter);
+            sectorText.fontStyle = FontStyle.Bold;
+            Stretch(sectorText.rectTransform, 6f);
+
             // Radio line (top centre).
             GameObject radioPanel = Panel(canvasGo.transform, new Vector2(0.5f, 1f),
                 new Vector2(0f, -14f), new Vector2(560f, 44f));
+            radioRt = radioPanel.GetComponent<RectTransform>();
             radioText = Label(radioPanel.transform, "", 18, TextAnchor.MiddleCenter);
             Stretch(radioText.rectTransform, 8f);
 
             // Order buttons (bottom centre).
             GameObject bar = new GameObject("Order Bar");
             bar.transform.SetParent(canvasGo.transform, false);
-            RectTransform barRt = bar.AddComponent<RectTransform>();
+            barRt = bar.AddComponent<RectTransform>();
             barRt.anchorMin = new Vector2(0.5f, 0f);
             barRt.anchorMax = new Vector2(0.5f, 0f);
             barRt.pivot = new Vector2(0.5f, 0f);
             barRt.anchoredPosition = new Vector2(0f, 14f);
             barRt.sizeDelta = new Vector2(760f, 62f);
-            HorizontalLayoutGroup layout = bar.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = 8f;
+            GridLayoutGroup layout = bar.AddComponent<GridLayoutGroup>();
+            orderGrid = layout;
+            layout.cellSize = new Vector2(102f, 54f);
+            layout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            layout.constraintCount = 7;
+            layout.spacing = new Vector2(8f, 8f);
             layout.childAlignment = TextAnchor.MiddleCenter;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = true;
 
             AddButton(bar.transform, "進攻", () =>
             {
@@ -531,7 +738,7 @@ namespace F1ManagerPrototype
             });
             AddButton(bar.transform, "鏡頭", () =>
             {
-                cameraMode = (CameraMode)(((int)cameraMode + 1) % 3);
+                cameraMode = (CameraMode)(((int)cameraMode + 1) % 4);
                 SetRadio("鏡頭：" + CameraName());
             });
 
@@ -554,7 +761,8 @@ namespace F1ManagerPrototype
             Stretch(fsText.rectTransform, 2f);
 
             GameObject modePanel = Panel(canvasGo.transform, new Vector2(0.5f, 0f),
-                new Vector2(0f, 84f), new Vector2(420f, 34f));
+                new Vector2(0f, 84f), new Vector2(460f, 34f));
+            modeRt = modePanel.GetComponent<RectTransform>();
             modeText = Label(modePanel.transform, "", 17, TextAnchor.MiddleCenter);
             Stretch(modeText.rectTransform, 4f);
         }
@@ -563,6 +771,7 @@ namespace F1ManagerPrototype
         {
             if (cameraMode == CameraMode.Chase) return "低角度追車";
             if (cameraMode == CameraMode.Broadcast) return "電視轉播";
+            if (cameraMode == CameraMode.Helicopter) return "直升機";
             return "車載";
         }
 
@@ -591,23 +800,60 @@ namespace F1ManagerPrototype
             sorted.Sort((x, y) => y.Distance.CompareTo(x.Distance));
             Racer leader = sorted[0];
 
+            Racer hero = Hero();
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            sb.AppendLine("鈴鹿  LAP " + LapOf(leader) + "/" + TotalLaps);
+            sb.AppendLine("P" + hero.Position + "   LAP " + LapOf(hero) + "/" + TotalLaps);
             for (int i = 0; i < Mathf.Min(12, sorted.Count); i++)
             {
                 Racer r = sorted[i];
                 string gap = i == 0 ? "LEADER"
-                    : "+" + ((leader.Distance - r.Distance) / 78f).ToString("0.0");
-                sb.AppendLine((r.IsPlayer ? "▶ " : "   ") + "P" + r.Position +
-                              "  " + r.Code + "  " + gap);
+                    : "+" + ((leader.Distance - r.Distance) / 78f).ToString("0.000");
+                string hex = ColorUtility.ToHtmlStringRGB(r.Livery);
+                sb.AppendLine((r.IsPlayer ? "▶ " : "   ") + (i + 1) +
+                              "  <color=#" + hex + ">●</color> " + r.Code +
+                              "   " + gap);
             }
             timingText.text = sb.ToString();
-
-            Racer hero = Hero();
             int gear = Mathf.Clamp(1 + Mathf.FloorToInt(hero.SpeedKmh / 42f), 1, 8);
-            heroText.text = "P" + hero.Position + "  " + hero.Code +
-                            "   LAP " + LapOf(hero) + "/" + TotalLaps + "\n" +
-                            gear + " 檔    " + Mathf.RoundToInt(hero.SpeedKmh) + " KM/H";
+            heroText.text = gear + "    " + Mathf.RoundToInt(hero.SpeedKmh) + " KM/H";
+            if (sectorText != null)
+            {
+                float lapDist = Mathf.Repeat(hero.Distance, track.Length);
+                int sector = Mathf.Clamp(
+                    Mathf.FloorToInt(lapDist / track.Length * 3f) + 1, 1, 3);
+                float sectorDist = lapDist - (sector - 1) * track.Length / 3f;
+                float sectorSecs = sectorDist /
+                    Mathf.Max(12f, hero.SpeedKmh / 3.6f);
+                sectorText.text = "S" + sector + "   0:" +
+                    sectorSecs.ToString("00.000");
+            }
+            UpdateSunGlare();
+            if (rpmFill != null)
+            {
+                float rpm01 = Mathf.Repeat(hero.SpeedKmh / 42f, 1f);
+                rpmFill.rectTransform.anchorMax = new Vector2(
+                    Mathf.Clamp01(0.25f + rpm01 * 0.75f), 1f);
+                rpmFill.color = rpm01 > 0.82f
+                    ? new Color(0.92f, 0.16f, 0.18f, 0.95f)
+                    : rpm01 > 0.55f
+                        ? new Color(0.95f, 0.72f, 0.14f, 0.95f)
+                        : new Color(0.15f, 0.85f, 0.35f, 0.95f);
+            }
+            if (drsText != null)
+            {
+                Racer ahead = null;
+                foreach (Racer r in racers)
+                    if (r != hero && r.Distance > hero.Distance &&
+                        (ahead == null || r.Distance < ahead.Distance))
+                        ahead = r;
+                bool drs = ahead != null &&
+                           ahead.Distance - hero.Distance < 55f &&
+                           hero.SpeedKmh > 200f;
+                drsText.text = drs ? "DRS 可用" : "DRS --";
+                drsText.color = drs
+                    ? new Color(0.25f, 0.95f, 0.45f)
+                    : new Color(1f, 1f, 1f, 0.45f);
+            }
             if (speedOverlay != null)
             {
                 float a = Mathf.Clamp01((hero.SpeedKmh - 190f) / 130f) * 0.55f;
@@ -637,7 +883,7 @@ namespace F1ManagerPrototype
             const int h = 150;
             minimapTexture = new Texture2D(w, h, TextureFormat.RGBA32, false);
             minimapBase = new Color32[w * h];
-            Color32 bg = new Color32(10, 14, 22, 210);
+            Color32 bg = new Color32(10, 14, 22, 0);
             for (int i = 0; i < minimapBase.Length; i++) minimapBase[i] = bg;
 
             Vector2 min;
@@ -676,8 +922,9 @@ namespace F1ManagerPrototype
                 Color32 c = r.IsPlayer
                     ? new Color32(255, 40, 40, 255)
                     : new Color32(160, 175, 200, 255);
-                for (int dx = -2; dx <= 2; dx++)
-                for (int dy = -2; dy <= 2; dy++)
+                int rad = r.IsPlayer ? 3 : 2;
+                for (int dx = -rad; dx <= rad; dx++)
+                for (int dy = -rad; dy <= rad; dy++)
                 {
                     int px = x + dx;
                     int py = y + dy;
@@ -687,6 +934,40 @@ namespace F1ManagerPrototype
             }
             minimapTexture.SetPixels32(pixels);
             minimapTexture.Apply(false);
+        }
+
+        private void UpdateSunGlare()
+        {
+            if (sunGlare == null || cam == null) return;
+            float facing = Vector3.Dot(cam.transform.forward, SunDirection);
+            float alpha = Mathf.Clamp01((facing - 0.55f) / 0.45f) * 0.85f;
+            sunGlare.color = new Color(1f, 0.80f, 0.52f, alpha);
+            if (alpha <= 0.01f) return;
+            Vector3 vp = cam.WorldToViewportPoint(
+                cam.transform.position + SunDirection * 400f);
+            RectTransform rt = sunGlare.rectTransform;
+            rt.anchoredPosition = new Vector2(
+                (vp.x - 0.5f) * 1280f, (vp.y - 0.5f) * 720f);
+        }
+
+        private static Texture2D GlareTexture()
+        {
+            const int s = 256;
+            Texture2D tex = new Texture2D(s, s, TextureFormat.RGBA32, false);
+            for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
+            {
+                float dx = x / (float)s - 0.5f;
+                float dy = y / (float)s - 0.5f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy) * 2f;
+                float a = Mathf.Pow(Mathf.Clamp01(1f - d), 2.2f);
+                // Horizontal anamorphic streak.
+                float streak = Mathf.Pow(Mathf.Clamp01(1f - Mathf.Abs(dy) * 9f), 2f) *
+                               Mathf.Clamp01(1f - Mathf.Abs(dx) * 1.6f) * 0.35f;
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(a + streak)));
+            }
+            tex.Apply();
+            return tex;
         }
 
         private static Texture2D VignetteTexture()
@@ -754,7 +1035,7 @@ namespace F1ManagerPrototype
             rt.anchoredPosition = anchoredPos;
             rt.sizeDelta = size;
             Image img = go.AddComponent<Image>();
-            img.color = new Color(0.03f, 0.05f, 0.09f, 0.78f);
+            img.color = new Color(0.02f, 0.03f, 0.05f, 0.72f);
             GameObject strip = new GameObject("Accent Strip");
             strip.transform.SetParent(go.transform, false);
             RectTransform stripRt = strip.AddComponent<RectTransform>();
@@ -764,7 +1045,7 @@ namespace F1ManagerPrototype
             stripRt.anchoredPosition = Vector2.zero;
             stripRt.sizeDelta = new Vector2(0f, 5f);
             Image stripImg = strip.AddComponent<Image>();
-            stripImg.color = new Color(0.85f, 0.05f, 0.09f, 0.95f);
+            stripImg.color = new Color(0.85f, 0.05f, 0.09f, 0.55f);
             stripImg.raycastTarget = false;
             return go;
         }

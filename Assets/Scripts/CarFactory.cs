@@ -19,12 +19,28 @@ namespace F1ManagerPrototype
         private static Texture2D tyreTexture;
         private static Texture2D coverTexture;
         private static Texture2D carbonTexture;
+        private static Texture2D carbonNormal;
+        private static readonly Dictionary<Color, Material> PaintCache =
+            new Dictionary<Color, Material>();
+        private static readonly Dictionary<Color, Material> MatteCache =
+            new Dictionary<Color, Material>();
+        private static Material wingGraphicMaterial;
+        private static Material carbonMaterial;
+        private static Material tyreMaterial;
+        private static Material coverMaterial;
 
         public static GameObject CreateCar(Color livery, bool detailed, out Transform[] wheels)
         {
             GameObject root = new GameObject(detailed ? "Hero F1 Car" : "F1 Car");
-            int seg = detailed ? 16 : 10;
-            Material paint = Paint(livery);
+            int seg = detailed ? 22 : 12;
+            // Red Bull-reference colour blocking (from Eric's photos):
+            // matte dark navy body, yellow nose tip/airbox, red engine
+            // cover/fin/front-wing graphics. Fictional wordmark-like
+            // graphics only, no real logos.
+            bool rb = livery.b > livery.r * 2f && livery.r < 0.15f && livery.g < 0.18f;
+            Material paint = rb ? PaintMatte(new Color(0.045f, 0.06f, 0.16f)) : Paint(livery);
+            Material rbYellow = Paint(new Color(0.98f, 0.72f, 0.04f));
+            Material rbRed = Paint(new Color(0.80f, 0.05f, 0.09f));
             Material accent = Paint(Color.Lerp(livery, Color.white, 0.5f));
             Material darkAccent = Paint(Color.Lerp(livery, Color.black, 0.45f));
             Material carbon = Carbon();
@@ -34,7 +50,7 @@ namespace F1ManagerPrototype
             Loft(root.transform, "Floor", new[]
             {
                 S(2.55f, 0.55f, 0.10f, 0.20f), S(1.6f, 0.92f, 0.08f, 0.18f),
-                S(-0.4f, 0.98f, 0.08f, 0.18f), S(-2.2f, 0.92f, 0.10f, 0.22f),
+                S(-0.4f, 1.00f, 0.08f, 0.18f), S(-2.2f, 0.92f, 0.10f, 0.22f),
                 S(-2.72f, 0.70f, 0.22f, 0.42f)
             }, seg, carbon);
             if (detailed)
@@ -42,6 +58,28 @@ namespace F1ManagerPrototype
                     Part(root.transform, "Diffuser Strake",
                         new Vector3(i * 0.22f, 0.30f, -2.66f),
                         new Vector3(0.025f, 0.34f, 0.42f), new Vector3(-16f, 0f, 0f), carbon);
+
+            // Floor edge wing + vortex-generator fins (detailed car).
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Part(root.transform, "Floor Edge Wing",
+                    new Vector3(side * 0.97f, 0.17f, -0.85f),
+                    new Vector3(0.16f, 0.03f, 2.5f), new Vector3(0f, 0f, side * 7f), carbon);
+                if (detailed)
+                {
+                    for (int i = 0; i < 4; i++)
+                        Part(root.transform, "Floor Fin",
+                            new Vector3(side * (0.80f + i * 0.05f), 0.24f, 0.95f - i * 0.22f),
+                            new Vector3(0.025f, 0.20f, 0.42f),
+                            new Vector3(0f, side * (10f + i * 4f), 0f), carbon);
+                    // Bargeboard turning vane ahead of the sidepod.
+                    ExtrudeZ(root.transform, "Bargeboard", new[]
+                    {
+                        new Vector2(1.28f, 0.14f), new Vector2(1.24f, 0.46f),
+                        new Vector2(0.78f, 0.52f), new Vector2(0.62f, 0.16f)
+                    }, 0.03f, carbon, side * 0.74f);
+                }
+            }
 
             // ---- Monocoque: tapered, rounded shoulders ----
             Loft(root.transform, "Monocoque", new[]
@@ -62,7 +100,13 @@ namespace F1ManagerPrototype
             {
                 S(2.70f, 0.045f, 0.30f, 0.375f), S(2.10f, 0.07f, 0.52f, 0.60f),
                 S(1.55f, 0.09f, 0.62f, 0.70f)
-            }, 8, accent);
+            }, 8, rb ? rbRed : accent);
+            if (rb)
+                Loft(root.transform, "Nose Tip Yellow", new[]
+                {
+                    S(2.88f, 0.078f, 0.195f, 0.345f), S(2.58f, 0.098f, 0.235f, 0.425f),
+                    S(2.38f, 0.112f, 0.265f, 0.465f)
+                }, seg, rbYellow);
 
             // ---- Sidepods: undercut, coke-bottle taper to the rear ----
             for (int side = -1; side <= 1; side += 2)
@@ -70,7 +114,7 @@ namespace F1ManagerPrototype
                 Loft(root.transform, side < 0 ? "Sidepod L" : "Sidepod R", new[]
                 {
                     S(0.55f, 0.30f, 0.30f, 0.66f, side * 0.58f),
-                    S(0.05f, 0.38f, 0.20f, 0.72f, side * 0.62f),
+                    S(0.05f, 0.40f, 0.18f, 0.72f, side * 0.63f),
                     S(-0.85f, 0.36f, 0.18f, 0.70f, side * 0.60f),
                     S(-1.70f, 0.24f, 0.22f, 0.62f, side * 0.46f),
                     S(-2.35f, 0.13f, 0.30f, 0.54f, side * 0.30f)
@@ -84,7 +128,14 @@ namespace F1ManagerPrototype
                 // Sidepod top louvre stripe.
                 Part(root.transform, "Sidepod Stripe",
                     new Vector3(side * 0.66f, 0.70f, -0.55f),
-                    new Vector3(0.30f, 0.035f, 1.15f), new Vector3(3f, 0f, side * -6f), accent);
+                    new Vector3(0.30f, 0.035f, 1.15f), new Vector3(3f, 0f, side * -6f),
+                    rb ? rbRed : accent);
+                if (rb)
+                    for (int i = 0; i < 6; i++)
+                        Part(root.transform, "Sidepod Wordmark Bar",
+                            new Vector3(side * 1.005f, 0.52f, 0.18f - i * 0.16f),
+                            new Vector3(0.015f, 0.13f, 0.09f), Vector3.zero,
+                            TrackBuilder.Flat(Color.white));
                 if (detailed)
                 {
                     // Mirror on a stalk, bargeboard / floor fence.
@@ -98,6 +149,17 @@ namespace F1ManagerPrototype
                     Part(root.transform, "Floor Fence",
                         new Vector3(side * 0.88f, 0.30f, 0.55f),
                         new Vector3(0.03f, 0.38f, 0.95f), new Vector3(0f, side * 14f, 0f), carbon);
+                    // Cooling louvres on the sidepod shoulder.
+                    for (int i = 0; i < 5; i++)
+                        Part(root.transform, "Louvre",
+                            new Vector3(side * 0.70f, 0.66f - i * 0.012f, -0.15f - i * 0.17f),
+                            new Vector3(0.34f, 0.022f, 0.09f),
+                            new Vector3(-14f, 0f, side * -8f), black);
+                    // Mirror glass face.
+                    Part(root.transform, "Mirror Glass",
+                        new Vector3(side * 0.64f, 0.89f, 0.375f),
+                        new Vector3(0.19f, 0.10f, 0.015f), Vector3.zero,
+                        TrackBuilder.Flat(new Color(0.65f, 0.78f, 0.92f)));
                 }
             }
 
@@ -111,7 +173,7 @@ namespace F1ManagerPrototype
             {
                 S(-0.28f, 0.16f, 0.92f, 1.24f), S(-0.62f, 0.20f, 0.90f, 1.28f),
                 S(-1.00f, 0.15f, 0.88f, 1.18f)
-            }, seg, darkAccent);
+            }, seg, rb ? rbYellow : darkAccent);
             Loft(root.transform, "Airbox Mouth", new[]
             {
                 S(-0.22f, 0.12f, 0.98f, 1.20f), S(-0.34f, 0.13f, 0.97f, 1.21f)
@@ -122,7 +184,13 @@ namespace F1ManagerPrototype
                 new Vector2(-0.95f, 1.16f), new Vector2(-1.85f, 1.02f),
                 new Vector2(-2.45f, 0.86f), new Vector2(-2.45f, 0.70f),
                 new Vector2(-1.30f, 0.82f), new Vector2(-0.95f, 0.95f)
-            }, 0.035f, accent);
+            }, 0.035f, rb ? rbRed : accent);
+            if (rb)
+                Loft(root.transform, "Engine Cover Red", new[]
+                {
+                    S(-0.60f, 0.30f, 0.80f, 1.04f), S(-1.30f, 0.26f, 0.78f, 1.02f),
+                    S(-2.00f, 0.17f, 0.72f, 0.92f), S(-2.48f, 0.10f, 0.64f, 0.80f)
+                }, seg, rbRed);
 
             // ---- Cockpit opening, headrest, helmet ----
             Loft(root.transform, "Cockpit", new[]
@@ -136,7 +204,8 @@ namespace F1ManagerPrototype
             helmet.transform.localPosition = new Vector3(0f, 0.90f, -0.02f);
             helmet.transform.localScale = new Vector3(0.40f, 0.44f, 0.46f);
             helmet.GetComponent<MeshRenderer>().sharedMaterial =
-                Paint(detailed ? new Color(0.98f, 0.82f, 0.08f) : Color.white);
+                Paint(rb ? Color.white :
+                    detailed ? new Color(0.98f, 0.82f, 0.08f) : Color.white);
             Object.Destroy(helmet.GetComponent<Collider>());
             // Visor band wrapping the helmet front.
             Loft(root.transform, "Visor", new[]
@@ -149,6 +218,38 @@ namespace F1ManagerPrototype
                     new Vector3(0.20f, 1.24f, 0.60f), 0.012f, carbon);
                 Bar(root.transform, new Vector3(-0.18f, 0.86f, 0.62f),
                     new Vector3(-0.20f, 1.18f, 0.60f), 0.012f, carbon);
+            }
+
+            if (detailed)
+            {
+                // Headrest pads either side of the helmet.
+                for (int side = -1; side <= 1; side += 2)
+                    Loft(root.transform, "Headrest", new[]
+                    {
+                        S(0.18f, 0.09f, 0.78f, 0.98f, side * 0.27f),
+                        S(-0.30f, 0.09f, 0.78f, 1.00f, side * 0.27f)
+                    }, 8, darkAccent);
+                // Steering wheel: rim tube + spokes + display.
+                List<Vector3> rim = new List<Vector3>();
+                for (int i = 0; i <= 14; i++)
+                {
+                    float a = i / 14f * Mathf.PI * 2f;
+                    rim.Add(new Vector3(Mathf.Cos(a) * 0.17f,
+                        0.86f + Mathf.Sin(a) * 0.13f, 0.34f));
+                }
+                Tube(root.transform, "Steering Rim", rim, 0.022f, carbon, 6);
+                Part(root.transform, "Wheel Display", new Vector3(0f, 0.88f, 0.33f),
+                    new Vector3(0.16f, 0.09f, 0.03f), Vector3.zero,
+                    TrackBuilder.Flat(new Color(0.05f, 0.35f, 0.45f), "StandardEmission"));
+                // Helmet centre stripe.
+                Loft(root.transform, "Helmet Stripe", new[]
+                {
+                    S(0.20f, 0.055f, 1.06f, 1.14f), S(-0.05f, 0.065f, 1.09f, 1.16f),
+                    S(-0.26f, 0.05f, 1.02f, 1.10f)
+                }, 8, rb ? rbRed : accent);
+                // Pitot tube on the nose.
+                Bar(root.transform, new Vector3(0f, 0.62f, 1.72f),
+                    new Vector3(0f, 0.78f, 1.86f), 0.012f, carbon);
             }
 
             // ---- Halo: curved tube over the cockpit ----
@@ -169,9 +270,14 @@ namespace F1ManagerPrototype
             Tube(root.transform, "Halo R", haloR, 0.045f, carbon, detailed ? 8 : 6);
 
             // ---- Front wing: airfoil elements + endplates + cascade ----
-            Wing(root.transform, "Front Wing Main", 2.92f, 0.10f, 0.62f, 2.02f, -4f, carbon);
-            Wing(root.transform, "Front Wing Flap", 2.78f, 0.20f, 0.48f, 1.96f, -16f, paint);
-            Wing(root.transform, "Front Wing Flap2", 2.66f, 0.30f, 0.34f, 1.78f, -26f, accent);
+            Wing(root.transform, "Front Wing Main", 2.92f, 0.09f, 0.66f, 2.08f, -4f,
+                rb ? WingGraphic() : carbon);
+            Wing(root.transform, "Front Wing Flap", 2.78f, 0.20f, 0.48f, 2.00f, -16f,
+                rb ? carbon : paint);
+            Wing(root.transform, "Front Wing Flap2", 2.66f, 0.30f, 0.34f, 1.82f, -26f,
+                rb ? rbRed : accent);
+            if (detailed)
+                Wing(root.transform, "Front Wing Flap3", 2.56f, 0.40f, 0.26f, 1.52f, -34f, carbon);
             for (int side = -1; side <= 1; side += 2)
             {
                 ExtrudeZ(root.transform, "Front Endplate", new[]
@@ -181,8 +287,13 @@ namespace F1ManagerPrototype
                     new Vector2(2.48f, 0.10f)
                 }, 0.04f, paint, side * 1.0f);
                 if (detailed)
+                {
                     Wing(root.transform, "Cascade", 2.86f, 0.38f, 0.30f, 0.34f, -20f,
                         carbon, side * 0.82f);
+                    Part(root.transform, "Endplate Foot",
+                        new Vector3(side * 1.0f, 0.07f, 2.86f),
+                        new Vector3(0.20f, 0.03f, 0.72f), new Vector3(0f, side * -6f, 0f), carbon);
+                }
             }
 
             // ---- Rear wing: swan-neck pylon, main plane, flap, beam wing ----
@@ -191,32 +302,50 @@ namespace F1ManagerPrototype
                 new Vector2(-2.28f, 0.62f), new Vector2(-2.52f, 1.06f),
                 new Vector2(-2.72f, 1.06f), new Vector2(-2.62f, 0.60f)
             }, 0.09f, carbon);
-            Wing(root.transform, "Rear Wing Main", -2.66f, 1.02f, 0.42f, 1.06f, 14f, paint);
+            Wing(root.transform, "Rear Wing Main", -2.66f, 1.02f, 0.42f, 1.10f, 14f, paint);
             Wing(root.transform, "Rear Wing Flap", -2.82f, 1.20f, 0.34f, 1.02f, 30f, darkAccent);
             Wing(root.transform, "Beam Wing", -2.72f, 0.62f, 0.30f, 0.92f, 18f, carbon);
+            if (rb)
+                for (int i = 0; i < 7; i++)
+                    Part(root.transform, "Rear Wing Wordmark Bar",
+                        new Vector3(-0.42f + i * 0.14f, 1.24f, -2.99f),
+                        new Vector3(0.09f, 0.15f, 0.015f), new Vector3(28f, 0f, 0f),
+                        TrackBuilder.Flat(Color.white));
             for (int side = -1; side <= 1; side += 2)
                 ExtrudeZ(root.transform, "Rear Endplate", new[]
                 {
                     new Vector2(-2.34f, 0.78f), new Vector2(-2.40f, 1.34f),
                     new Vector2(-2.98f, 1.38f), new Vector2(-3.02f, 0.82f)
                 }, 0.04f, paint, side * 0.54f);
+            if (detailed)
+                for (int side = -1; side <= 1; side += 2)
+                for (int i = 0; i < 3; i++)
+                    Part(root.transform, "Endplate Louvre",
+                        new Vector3(side * 0.545f, 1.24f - i * 0.11f, -2.78f),
+                        new Vector3(0.015f, 0.035f, 0.34f),
+                        new Vector3(18f, 0f, 0f), carbon);
             // Exhaust.
             Bar(root.transform, new Vector3(0f, 0.66f, -2.52f),
                 new Vector3(0f, 0.68f, -2.78f), 0.055f,
-                TrackBuilder.Flat(new Color(0.35f, 0.33f, 0.36f)));
+                TrackBuilder.Flat(new Color(0.42f, 0.34f, 0.30f)));
+            if (detailed)
+                for (int side = -1; side <= 1; side += 2)
+                    Bar(root.transform, new Vector3(side * 0.11f, 0.62f, -2.54f),
+                        new Vector3(side * 0.12f, 0.64f, -2.76f), 0.026f,
+                        TrackBuilder.Flat(new Color(0.38f, 0.32f, 0.30f)));
 
             // ---- Suspension: wishbones + pushrod, front and rear ----
-            Suspension(root.transform, -0.84f, 1.74f, carbon, true);
-            Suspension(root.transform, 0.84f, 1.74f, carbon, true);
-            Suspension(root.transform, -0.84f, -1.80f, carbon, false);
-            Suspension(root.transform, 0.84f, -1.80f, carbon, false);
+            Suspension(root.transform, -0.84f, 1.74f, carbon, true, detailed);
+            Suspension(root.transform, 0.84f, 1.74f, carbon, true, detailed);
+            Suspension(root.transform, -0.84f, -1.80f, carbon, false, detailed);
+            Suspension(root.transform, 0.84f, -1.80f, carbon, false, detailed);
 
             // ---- Wheels: lathed wide tyres, covers, colour ring ----
             List<Transform> wheelList = new List<Transform>();
-            wheelList.Add(Wheel(root.transform, new Vector3(-0.87f, 0.37f, 1.74f), accent, detailed));
-            wheelList.Add(Wheel(root.transform, new Vector3(0.87f, 0.37f, 1.74f), accent, detailed));
-            wheelList.Add(Wheel(root.transform, new Vector3(-0.87f, 0.38f, -1.80f), accent, detailed));
-            wheelList.Add(Wheel(root.transform, new Vector3(0.87f, 0.38f, -1.80f), accent, detailed));
+            wheelList.Add(Wheel(root.transform, new Vector3(-0.88f, 0.37f, 1.74f), accent, detailed, 0.23f));
+            wheelList.Add(Wheel(root.transform, new Vector3(0.88f, 0.37f, 1.74f), accent, detailed, 0.23f));
+            wheelList.Add(Wheel(root.transform, new Vector3(-0.88f, 0.38f, -1.80f), accent, detailed, 0.26f));
+            wheelList.Add(Wheel(root.transform, new Vector3(0.88f, 0.38f, -1.80f), accent, detailed, 0.26f));
             wheels = wheelList.ToArray();
 
             if (detailed)
@@ -236,34 +365,108 @@ namespace F1ManagerPrototype
 
         private static Material Paint(Color color)
         {
+            Material cached;
+            if (PaintCache.TryGetValue(color, out cached)) return cached;
             Material mat = TrackBuilder.NewStandardMaterial();
             mat.mainTexture = LiveryTexture(color);
             mat.color = Color.white;
-            mat.SetFloat("_Metallic", 0.55f);
-            mat.SetFloat("_Glossiness", 0.92f);
+            mat.SetFloat("_Metallic", 0.62f);
+            mat.SetFloat("_Glossiness", 0.96f);
+            mat.SetFloat("_EnvMapIntensity", 1.25f);
             mat.SetFloat("_GlossyReflections", 1f);
+            PaintCache[color] = mat;
+            return mat;
+        }
+
+        // Matte paint (Red Bull-style navy) vs glossy carbon contrast.
+        private static Material PaintMatte(Color color)
+        {
+            Material cached;
+            if (MatteCache.TryGetValue(color, out cached)) return cached;
+            Material mat = TrackBuilder.NewStandardMaterial();
+            mat.mainTexture = LiveryTexture(color);
+            mat.color = Color.white;
+            mat.SetFloat("_Metallic", 0.22f);
+            mat.SetFloat("_Glossiness", 0.52f);
+            mat.SetFloat("_EnvMapIntensity", 0.55f);
+            MatteCache[color] = mat;
+            return mat;
+        }
+
+        // Front-wing graphic: carbon base, big red lettering-like sweep.
+        private static Material WingGraphic()
+        {
+            if (wingGraphicMaterial != null) return wingGraphicMaterial;
+            const int w = 512;
+            const int h = 256;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, true);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Color c = new Color(0.035f, 0.035f, 0.045f);
+                float sweep = (x + y * 1.6f) / (float)w;
+                bool letter = sweep > 0.18f && sweep < 0.92f &&
+                    ((x / 34) % 2 == 0) && y > 42 && y < h - 42 &&
+                    ((y / 26) % 3 != 0);
+                if (letter) c = new Color(0.82f, 0.04f, 0.08f);
+                if (y < 14 || y > h - 14) c = new Color(0.55f, 0.03f, 0.06f);
+                tex.SetPixel(x, y, c);
+            }
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 8;
+            tex.Apply();
+            Material mat = TrackBuilder.NewStandardMaterial();
+            mat.mainTexture = tex;
+            mat.SetFloat("_Metallic", 0.40f);
+            mat.SetFloat("_Glossiness", 0.82f);
+            wingGraphicMaterial = mat;
             return mat;
         }
 
         private static Material Carbon()
         {
+            if (carbonMaterial != null) return carbonMaterial;
             if (carbonTexture == null)
             {
-                carbonTexture = new Texture2D(64, 64, TextureFormat.RGB24, true);
-                for (int y = 0; y < 64; y++)
-                for (int x = 0; x < 64; x++)
+                // 2x2 twill weave: alternating horizontal/vertical tows
+                // with a highlight ridge, plus a matching normal map so
+                // light rakes across the weave like real carbon fibre.
+                const int s = 128;
+                carbonTexture = new Texture2D(s, s, TextureFormat.RGB24, true);
+                carbonNormal = new Texture2D(s, s, TextureFormat.RGB24, true);
+                for (int y = 0; y < s; y++)
+                for (int x = 0; x < s; x++)
                 {
-                    float v = ((x / 4 + y / 4) % 2 == 0) ? 0.055f : 0.10f;
-                    carbonTexture.SetPixel(x, y, new Color(v, v, v + 0.012f));
+                    int towX = x / 8;
+                    int towY = y / 8;
+                    bool horizontal = (towX + towY) % 2 == 0;
+                    float phase = horizontal ? (y % 8) / 8f : (x % 8) / 8f;
+                    float ridge = Mathf.Sin(phase * Mathf.PI);
+                    float v = 0.028f + ridge * 0.075f;
+                    carbonTexture.SetPixel(x, y, new Color(v, v, v + 0.010f));
+                    float slope = Mathf.Cos(phase * Mathf.PI) * 0.55f;
+                    Vector3 n = horizontal
+                        ? new Vector3(0f, slope, 1f).normalized
+                        : new Vector3(slope, 0f, 1f).normalized;
+                    carbonNormal.SetPixel(x, y,
+                        new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f));
                 }
                 carbonTexture.wrapMode = TextureWrapMode.Repeat;
+                carbonTexture.anisoLevel = 4;
                 carbonTexture.Apply();
+                carbonNormal.wrapMode = TextureWrapMode.Repeat;
+                carbonNormal.Apply();
             }
             Material mat = TrackBuilder.NewStandardMaterial();
             mat.mainTexture = carbonTexture;
-            mat.mainTextureScale = new Vector2(6f, 6f);
-            mat.SetFloat("_Metallic", 0.35f);
-            mat.SetFloat("_Glossiness", 0.65f);
+            mat.mainTextureScale = new Vector2(10f, 10f);
+            mat.SetTexture("_BumpMap", carbonNormal);
+            mat.SetFloat("_BumpScale", 0.6f);
+            mat.EnableKeyword("_NORMALMAP");
+            mat.SetFloat("_Metallic", 0.45f);
+            mat.SetFloat("_Glossiness", 0.86f);
+            carbonMaterial = mat;
             return mat;
         }
 
@@ -273,8 +476,8 @@ namespace F1ManagerPrototype
         {
             Texture2D cached;
             if (LiveryCache.TryGetValue(baseColor, out cached)) return cached;
-            const int w = 256;
-            const int h = 256;
+            const int w = 512;
+            const int h = 512;
             Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, true);
             Color light = Color.Lerp(baseColor, Color.white, 0.55f);
             Color dark = Color.Lerp(baseColor, Color.black, 0.55f);
@@ -283,27 +486,38 @@ namespace F1ManagerPrototype
             {
                 Color c = baseColor;
                 float diag = (x + y * 0.6f) / w;
-                if (diag > 0.62f && diag < 0.72f) c = light;
-                else if (diag >= 0.72f && diag < 0.78f) c = dark;
-                else if (y > h * 0.86f) c = dark;
-                else if (y < h * 0.08f) c = light;
+                // Subtle vertical shading so panels read as curved paint,
+                // not flat colour blocks.
+                float shade = 0.92f + 0.08f * Mathf.Sin(y / (float)h * Mathf.PI);
+                c = baseColor * shade;
+                if (diag > 0.62f && diag < 0.70f) c = light;
+                else if (diag >= 0.70f && diag < 0.725f) c = Color.white;
+                else if (diag >= 0.725f && diag < 0.78f) c = dark;
+                else if (y > h * 0.88f) c = dark;
+                else if (y > h * 0.865f) c = light;
+                else if (y < h * 0.07f) c = light;
                 // Sponsor-like bars.
-                if (y > 96 && y < 112 && x > 30 && x < 150 && (x / 14) % 2 == 0)
+                if (y > 192 && y < 224 && x > 60 && x < 300 && (x / 28) % 2 == 0)
                     c = Color.white;
-                if (y > 122 && y < 132 && x > 30 && x < 110 && (x / 10) % 2 == 0)
+                if (y > 244 && y < 264 && x > 60 && x < 220 && (x / 20) % 2 == 0)
                     c = dark;
-                // Number-ish panel.
-                if (x > 178 && x < 232 && y > 150 && y < 216)
+                if (y > 280 && y < 294 && x > 60 && x < 170 && (x / 16) % 2 == 0)
+                    c = light;
+                // Number panel with two segmented digits.
+                if (x > 356 && x < 464 && y > 300 && y < 432)
                 {
                     c = Color.white;
-                    bool digit = (x > 192 && x < 204 && y > 162 && y < 204) ||
-                                 (x > 210 && x < 222 && y > 162 && y < 204);
-                    if (digit) c = new Color(0.05f, 0.05f, 0.08f);
+                    bool digit = (x > 384 && x < 408 && y > 324 && y < 408) ||
+                                 (x > 420 && x < 444 && y > 324 && y < 408);
+                    bool counter = (x > 392 && x < 400 && y > 348 && y < 384) ||
+                                   (x > 428 && x < 436 && y > 348 && y < 384);
+                    if (digit && !counter) c = new Color(0.05f, 0.05f, 0.08f);
                 }
                 tex.SetPixel(x, y, c);
             }
             tex.wrapMode = TextureWrapMode.Repeat;
-            tex.filterMode = FilterMode.Bilinear;
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 8;
             tex.Apply();
             LiveryCache[baseColor] = tex;
             return tex;
@@ -312,24 +526,33 @@ namespace F1ManagerPrototype
         private static Texture2D TyreTexture()
         {
             if (tyreTexture != null) return tyreTexture;
-            const int w = 256;
-            const int h = 128;
+            const int w = 512;
+            const int h = 256;
             tyreTexture = new Texture2D(w, h, TextureFormat.RGB24, true);
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                float v = 0.035f + ((x * 7 + y * 13) % 17) / 17f * 0.03f;
+                float v = 0.030f + ((x * 7 + y * 13) % 17) / 17f * 0.028f;
                 Color c = new Color(v, v, v + 0.006f);
-                // Tread grooves.
-                if (y > 34 && y < 94 && (x % 32) < 3) c = new Color(0.015f, 0.015f, 0.018f);
-                // Pirelli-style colour ring + lettering blocks on sidewalls.
-                if ((y > 14 && y < 22) || (y > h - 22 && y < h - 14))
-                    c = new Color(0.92f, 0.75f, 0.05f);
-                if ((y > 24 && y < 32) && (x % 42) < 22)
-                    c = new Color(0.85f, 0.85f, 0.88f);
+                // Worn tread band with fine grooves and pick-up speckle.
+                if (y > 78 && y < 178)
+                {
+                    c = new Color(v + 0.018f, v + 0.018f, v + 0.022f);
+                    if ((x % 24) < 3) c = new Color(0.014f, 0.014f, 0.017f);
+                    if (((x * 31 + y * 17) % 61) == 0)
+                        c = new Color(0.10f, 0.10f, 0.11f);
+                }
+                // Compound colour rings + raised lettering blocks.
+                if ((y > 26 && y < 40) || (y > h - 40 && y < h - 26))
+                    c = new Color(0.90f, 0.72f, 0.04f);
+                if ((y > 46 && y < 62) && (x % 84) < 46 && ((x % 84) / 9) % 2 == 0)
+                    c = new Color(0.95f, 0.74f, 0.05f);
+                if ((y > h - 62 && y < h - 46) && (x % 84) < 46 && ((x % 84) / 9) % 2 == 0)
+                    c = new Color(0.85f, 0.10f, 0.10f);
                 tyreTexture.SetPixel(x, y, c);
             }
             tyreTexture.wrapMode = TextureWrapMode.Repeat;
+            tyreTexture.anisoLevel = 8;
             tyreTexture.Apply();
             return tyreTexture;
         }
@@ -337,7 +560,7 @@ namespace F1ManagerPrototype
         private static Texture2D CoverTexture()
         {
             if (coverTexture != null) return coverTexture;
-            const int s = 128;
+            const int s = 256;
             coverTexture = new Texture2D(s, s, TextureFormat.RGB24, true);
             for (int y = 0; y < s; y++)
             for (int x = 0; x < s; x++)
@@ -347,10 +570,15 @@ namespace F1ManagerPrototype
                 float r = Mathf.Sqrt(dx * dx + dy * dy) / (s / 2f);
                 float ang = Mathf.Atan2(dy, dx);
                 Color c = new Color(0.10f, 0.10f, 0.12f);
-                if (r > 0.86f) c = new Color(0.55f, 0.57f, 0.62f);
-                else if (r > 0.30f && Mathf.Abs(Mathf.Sin(ang * 5f)) < 0.28f)
-                    c = new Color(0.30f, 0.32f, 0.36f);
-                else if (r < 0.16f) c = new Color(0.75f, 0.08f, 0.08f);
+                if (r > 0.95f) c = new Color(0.85f, 0.08f, 0.09f);
+                else if (r > 0.90f) c = new Color(0.95f, 0.72f, 0.05f);
+                else if (r > 0.84f) c = new Color(0.16f, 0.16f, 0.19f);
+                else if (r > 0.34f && Mathf.Abs(Mathf.Sin(ang * 5f)) < 0.30f)
+                    c = new Color(0.34f, 0.36f, 0.40f);
+                else if (r > 0.20f && r < 0.30f && Mathf.Abs(Mathf.Sin(ang * 10f)) < 0.35f)
+                    c = new Color(0.55f, 0.57f, 0.62f);
+                else if (r < 0.13f) c = new Color(0.72f, 0.07f, 0.07f);
+                else if (r < 0.20f) c = new Color(0.42f, 0.44f, 0.48f);
                 coverTexture.SetPixel(x, y, c);
             }
             coverTexture.Apply();
@@ -597,17 +825,30 @@ namespace F1ManagerPrototype
         }
 
         private static void Suspension(Transform parent, float x, float z,
-            Material carbon, bool front)
+            Material carbon, bool front, bool detailed)
         {
             float sign = Mathf.Sign(x);
             float inX = sign * 0.32f;
-            // Upper and lower wishbones (two legs each) plus push/pull rod.
-            Bar(parent, new Vector3(inX, 0.58f, z - 0.30f), new Vector3(x, 0.48f, z), 0.024f, carbon);
-            Bar(parent, new Vector3(inX, 0.58f, z + 0.30f), new Vector3(x, 0.48f, z), 0.024f, carbon);
-            Bar(parent, new Vector3(inX, 0.26f, z - 0.32f), new Vector3(x, 0.28f, z), 0.024f, carbon);
-            Bar(parent, new Vector3(inX, 0.26f, z + 0.32f), new Vector3(x, 0.28f, z), 0.024f, carbon);
+            // Upper and lower wishbones plus push/pull rod. Non-hero cars
+            // use single legs per level to save draw calls on iPhone.
+            if (detailed)
+            {
+                Bar(parent, new Vector3(inX, 0.58f, z - 0.30f), new Vector3(x, 0.48f, z), 0.024f, carbon);
+                Bar(parent, new Vector3(inX, 0.58f, z + 0.30f), new Vector3(x, 0.48f, z), 0.024f, carbon);
+                Bar(parent, new Vector3(inX, 0.26f, z - 0.32f), new Vector3(x, 0.28f, z), 0.024f, carbon);
+                Bar(parent, new Vector3(inX, 0.26f, z + 0.32f), new Vector3(x, 0.28f, z), 0.024f, carbon);
+            }
+            else
+            {
+                Bar(parent, new Vector3(inX, 0.58f, z), new Vector3(x, 0.48f, z), 0.030f, carbon);
+                Bar(parent, new Vector3(inX, 0.26f, z), new Vector3(x, 0.28f, z), 0.030f, carbon);
+            }
             Bar(parent, new Vector3(inX, front ? 0.72f : 0.34f, z + (front ? 0.18f : -0.18f)),
                 new Vector3(x, 0.44f, z), 0.020f, carbon);
+            if (!detailed) return;
+            // Track rod to the steering arm.
+            Bar(parent, new Vector3(inX, 0.40f, z + (front ? -0.34f : 0.34f)),
+                new Vector3(x, 0.40f, z), 0.018f, carbon);
             // Brake duct.
             Loft(parent, "Brake Duct", new[]
             {
@@ -617,7 +858,7 @@ namespace F1ManagerPrototype
         }
 
         private static Transform Wheel(Transform parent, Vector3 pos,
-            Material accent, bool detailed)
+            Material accent, bool detailed, float halfWidth = 0.21f)
         {
             GameObject pivot = new GameObject("Wheel Pivot");
             pivot.transform.SetParent(parent, false);
@@ -625,8 +866,10 @@ namespace F1ManagerPrototype
 
             // Lathed tyre: radius profile across the width gives the
             // sidewall bulge and rounded shoulders of a real F1 tyre.
-            int seg = detailed ? 28 : 18;
-            float[] xs = { -0.21f, -0.20f, -0.16f, -0.08f, 0f, 0.08f, 0.16f, 0.20f, 0.21f };
+            int seg = detailed ? 36 : 20;
+            float hw = halfWidth;
+            float[] xs = { -hw, -hw * 0.95f, -hw * 0.76f, -hw * 0.38f, 0f,
+                hw * 0.38f, hw * 0.76f, hw * 0.95f, hw };
             float[] rs = { 0.26f, 0.33f, 0.365f, 0.378f, 0.380f, 0.378f, 0.365f, 0.33f, 0.26f };
             Vector3[] verts = new Vector3[xs.Length * seg];
             Vector2[] uvs = new Vector2[verts.Length];
@@ -656,32 +899,42 @@ namespace F1ManagerPrototype
             tyreMesh.triangles = tris.ToArray();
             tyreMesh.RecalculateNormals();
             tyreMesh.RecalculateBounds();
-            Material tyreMat = TrackBuilder.NewStandardMaterial();
-            tyreMat.mainTexture = TyreTexture();
-            tyreMat.SetFloat("_Glossiness", 0.32f);
-            tyreMat.SetFloat("_Metallic", 0.0f);
-            MeshObject(pivot.transform, "Tyre", tyreMesh, tyreMat);
+            if (tyreMaterial == null)
+            {
+                tyreMaterial = TrackBuilder.NewStandardMaterial();
+                tyreMaterial.mainTexture = TyreTexture();
+                tyreMaterial.SetFloat("_Glossiness", 0.38f);
+                tyreMaterial.SetFloat("_Metallic", 0.0f);
+            }
+            MeshObject(pivot.transform, "Tyre", tyreMesh, tyreMaterial);
 
-            // Wheel covers on both faces with spoke texture.
+            // Wheel covers with spoke texture (outer face only on
+            // non-hero cars to save draw calls).
+            int outer = pos.x >= 0f ? 1 : -1;
             for (int side = -1; side <= 1; side += 2)
             {
+                if (!detailed && side != outer) continue;
                 GameObject cover = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 cover.name = "Wheel Cover";
                 cover.transform.SetParent(pivot.transform, false);
-                cover.transform.localPosition = new Vector3(side * 0.195f, 0f, 0f);
+                cover.transform.localPosition = new Vector3(side * (hw - 0.015f), 0f, 0f);
                 cover.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
                 cover.transform.localScale = new Vector3(0.52f, 0.03f, 0.52f);
-                Material coverMat = TrackBuilder.NewStandardMaterial();
-                coverMat.mainTexture = CoverTexture();
-                coverMat.SetFloat("_Metallic", 0.4f);
-                coverMat.SetFloat("_Glossiness", 0.7f);
-                cover.GetComponent<MeshRenderer>().sharedMaterial = coverMat;
+                if (coverMaterial == null)
+                {
+                    coverMaterial = TrackBuilder.NewStandardMaterial();
+                    coverMaterial.mainTexture = CoverTexture();
+                    coverMaterial.SetFloat("_Metallic", 0.45f);
+                    coverMaterial.SetFloat("_Glossiness", 0.75f);
+                }
+                cover.GetComponent<MeshRenderer>().sharedMaterial = coverMaterial;
                 Object.Destroy(cover.GetComponent<Collider>());
             }
 
-            // Accent marker so rotation reads at speed.
-            Part(pivot.transform, "Tyre Marker", new Vector3(0f, 0.345f, 0f),
-                new Vector3(0.44f, 0.07f, 0.12f), Vector3.zero, accent);
+            // Accent marker so rotation reads at speed (hero car).
+            if (detailed)
+                Part(pivot.transform, "Tyre Marker", new Vector3(0f, 0.345f, 0f),
+                    new Vector3(0.44f, 0.07f, 0.12f), Vector3.zero, accent);
             return pivot.transform;
         }
     }
